@@ -307,7 +307,6 @@ class RouteRequestParams {
     return RouteRequestParams(
       altCount: map['altCount'] as int?,
       alternatives: map['alternatives'] as bool?,
-      // ignore: deprecated_member_use_from_same_package
       avoid: (map['avoid'] as List<dynamic>?)
           ?.map((x) => SupportedAvoid.fromValue(x as String?))
           .toList(),
@@ -371,7 +370,6 @@ class RouteRequestParams {
     return _mergeRouteJson(_nativeJson, {
       'altCount': altCount,
       'alternatives': alternatives,
-      // ignore: deprecated_member_use_from_same_package
       'avoid': avoidType?.isNotEmpty == true
           ? avoidType
           : avoid?.map((e) => e.description).toList(),
