@@ -14,6 +14,7 @@ class NBNavigationView extends StatefulWidget {
     this.onRerouteFromLocation,
     this.onRerouteAlongCallback,
     this.onRerouteFailureCallback,
+    this.onNavigationError,
   });
 
   /// The configuration for the navigation view.
@@ -40,13 +41,16 @@ class NBNavigationView extends StatefulWidget {
   /// Callback to be invoked when reroute fails if the user has set the callback when initializing the navigation view.
   final OnRerouteFailureCallback? onRerouteFailureCallback;
 
+  /// Reports native view initialization or progress-stream errors. If absent,
+  /// errors are reported through Flutter's normal error handler.
+  final ValueChanged<Object>? onNavigationError;
+
   @override
   State<NBNavigationView> createState() => _NBNavigationViewState();
 }
 
 class _NBNavigationViewState extends State<NBNavigationView> {
-  final Completer<NavigationViewController> _controller =
-      Completer<NavigationViewController>();
+  NavigationViewController? _controller;
 
   final NBNavigationViewPlatform _nbNavViewPlatform =
       NBNavigationViewPlatform.createInstance();
@@ -66,6 +70,14 @@ class _NBNavigationViewState extends State<NBNavigationView> {
 
   Future<void> _onPlatformViewCreated(int id) async {
     await _nbNavViewPlatform.initPlatform(id);
+    if (!mounted) {
+      try {
+        await _nbNavViewPlatform.stopNavigation();
+      } finally {
+        _nbNavViewPlatform.dispose();
+      }
+      return;
+    }
     final NavigationViewController controller = NavigationViewController(
       navViewPlatform: _nbNavViewPlatform,
       onProgressChange: widget.onProgressChange,
@@ -74,8 +86,9 @@ class _NBNavigationViewState extends State<NBNavigationView> {
       onRerouteFromLocationCallback: widget.onRerouteFromLocation,
       onRerouteAlongCallback: widget.onRerouteAlongCallback,
       onRerouteFailureCallback: widget.onRerouteFailureCallback,
+      onNavigationError: widget.onNavigationError,
     );
-    _controller.complete(controller);
+    _controller = controller;
 
     if (widget.onNavigationViewReady != null) {
       _nbNavViewPlatform.setOnNavigationRunningCallback(() {
@@ -85,11 +98,10 @@ class _NBNavigationViewState extends State<NBNavigationView> {
   }
 
   @override
-  Future<void> dispose() async {
+  void dispose() {
+    final controller = _controller;
+    _controller = null;
+    if (controller != null) unawaited(controller.dispose());
     super.dispose();
-    if (_controller.isCompleted) {
-      final controller = await _controller.future;
-      controller.dispose();
-    }
   }
 }

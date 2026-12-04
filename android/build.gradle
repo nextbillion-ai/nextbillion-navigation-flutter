@@ -1,13 +1,11 @@
 group 'ai.nextbillion.navigation.nb_navigation_flutter'
-version '2.2.0'
+version '4.1.0-dev.1'
 
 buildscript {
-    ext.kotlin_version = '1.9.24'
+    ext.kotlin_version = '2.2.20'
     repositories {
         google()
         mavenCentral()
-        gradlePluginPortal()
-        maven { url 'https://plugins.gradle.org/m2' }
     }
 
     dependencies {
@@ -16,7 +14,7 @@ buildscript {
     }
 }
 
-allprojects {
+rootProject.allprojects {
     repositories {
         google()
         mavenCentral()
@@ -53,15 +51,17 @@ android {
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_11
     }
+    testOptions { unitTests.includeAndroidResources = true }
 }
 
 dependencies {
-    implementation 'ai.nextbillion:nb-navigation-android:2.7.2-dev.1'
+    implementation 'ai.nextbillion:nb-navigation-android:3.2.0'
 
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation 'com.google.android.material:material:1.5.0'
 
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.13'
     androidTestImplementation 'androidx.test.ext:junit:1.1.3'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.4.0'
 }

@@ -8,8 +8,10 @@ public class NbNavigationFlutterPlugin: NSObject, FlutterPlugin {
     private static var channel: FlutterMethodChannel?
     
     public static func register(with registrar: FlutterPluginRegistrar) {
+        OfflineNavigationHandler.register(with: registrar)
         channel = FlutterMethodChannel(name: "nb_navigation_flutter", binaryMessenger: registrar.messenger())
         MethodChannelManager.shared.navigationChannel = channel
+        MethodChannelManager.shared.viewControllerProvider = { [weak registrar] in registrar?.viewController }
         let instance = NbNavigationFlutterPlugin()
         registrar.addMethodCallDelegate(instance, channel: channel!)
 

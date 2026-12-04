@@ -16,8 +16,10 @@ This project includes third-party components with their own licenses. See the [N
 ## Prerequisites
 * Access Key
 * Android minSdkVersion 23+
-* iOS 12+
-* Flutter 3.22+
+* Android Kotlin 2.2.20+
+* iOS 13+
+* Flutter 3.41+
+* Swift Package Manager for iOS
 ## Initialization
 ### Add Dependency
 Add the following dependency to your project pubspec.yaml file to use the NB Navigation Flutter Plugin add the dependency to the pubspec.yaml (change the version to actual version that you want to use):
@@ -27,9 +29,39 @@ dependencies:
 ```
 ### Configure the iOS and Android project
 #### iOS
+Starting with version 4.0.0, iOS integration uses **Swift Package Manager (SPM) only**. CocoaPods integration and the plugin podspec have been removed. Enable SPM in the host application's `pubspec.yaml`:
+
+```yaml
+flutter:
+  config:
+    enable-swift-package-manager: true
+```
+
+Run `flutter pub get`, then build the iOS app. Flutter generates the Swift package
+integration and resolves this plugin through `ios/nb_navigation_flutter/Package.swift`,
+including its native Navigation and Maps dependencies.
+
+When migrating an existing app, remove manually added NextBillion Navigation/Maps
+pods from its Podfile and duplicate SDK framework references from Xcode before
+rebuilding. CocoaPods settings needed by other Flutter plugins can remain; this
+plugin and `nb_maps_flutter` are resolved through SPM.
+
+The plugin uses iOS Navigation **4.2.0** from the
+[official iOS distribution](https://github.com/nextbillion-ai/navigation-ios-distribution/releases/tag/4.2.0).
+
+The iOS example uses the UIScene lifecycle. Existing host apps with a custom
+AppDelegate should follow Flutter's [UIScene migration guide](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate):
+register plugins and method channels in `didInitializeImplicitFlutterEngine`,
+configure the scene manifest, and set up windows in a `FlutterSceneDelegate`
+subclass. See `example/ios/Runner/AppDelegate.swift` and `SceneDelegate.swift`.
+
 * In the build settings, locate "**Build Libraries for Distribution**" and ensure it is set to "**No**".
   <img width="1061" src="https://github.com/nextbillion-ai/nb-navigation-flutter/assets/100656364/641c31b7-3d9a-4337-b5e5-f7808cd0c737">
 #### Android
+Android Navigation **3.2.0** and Android Maps **3.4.0** resolve from Maven
+Central. Navigation and Maps Flutter **4.0.0** use the same Android Maps version.
+[Maven Central release](https://repo.maven.apache.org/maven2/ai/nextbillion/nb-navigation-android/3.2.0/)
+
 * Important :If you want to use the NavigationView, you need to to make the `MainActivity` extend `FlutterFragmentActivity` instead of `FlutterActivity` in the Android project.
   ```
   import io.flutter.embedding.android.FlutterFragmentActivity
@@ -54,6 +86,269 @@ class _NavigationDemoState extends State<NavigationDemo> {
     NextBillion.initNextBillion(YOUR_ACCESS_KEY);
   }
 }
+```
+
+### Offline navigation
+
+`NBNavigation.offline` adapts the native Navigation SDK's regional routing-network
+and map-tile APIs. Do not also call Maps Flutter's `RegionalOffline.configure` or
+download/control APIs for this navigation flow. Native SDKs own storage locations,
+download queues, catalog caching, and routing fallback.
+
+Initialize the account normally and create your map immediately. Start offline
+setup asynchronously; map creation must not wait for catalog downloads or preview
+resources. Regional map downloads currently require the TomTom tile server.
+
+```dart
+final offline = NBNavigation.offline;
+await offline.configure(
+  routeMode: NavigationRouteMode.offlineOnly,
+  networkPolicy: OfflineDownloadNetworkPolicy.wifiOnly,
+);
+await offline.initialize();
+
+// Online preparation: country names are full English names, not ISO codes.
+await offline.syncRegions();
+final catalog = await offline.fetchRegions(country: 'United States');
+final pageId = await offline.beginDownloadPage();
+final subscription = offline.progress.listen((regions) {
+  // Each row contains independent routing and mapTiles states/errors.
+});
+final operation = await offline.downloadRegion(catalog.regions.first.regionId);
+// Inspect operation.routing and operation.mapTiles; the map may remain queued.
+
+// In the Flutter route's cleanup, including when the host Activity stays alive:
+await subscription.cancel();
+await offline.endDownloadPage(pageId);
+```
+
+All five management methods share the same contract on iOS and Android:
+`state` is an `OfflineOperationState` (`accepted`, `alreadyDone`,
+`alreadyInProgress`, `failed`, `unknown`); `nativeState` retains the SDK value.
+An acknowledgement is independent of download completion and coverage.
+`refreshMapResources` refreshes registered native map resources; it does not
+create a map or guarantee a cached style bundle. A fresh download-only session
+may report preview resources not ready. Load the application's map style and
+check `getPreviewStatus` separately before relying on offline display.
+Catch `OfflineRegionOperationException` for partial or combined failures:
+
+```dart
+try {
+  await offline.deleteRegion(regionId);
+} on OfflineRegionOperationException catch (error) {
+  final routing = error.outcome.routing;
+  final map = error.outcome.mapTiles;
+  // Android's combined SDK failure can leave both acknowledgements unknown.
+  // error.progress and error.installedMap are observations, not acknowledgements.
+  print('${routing.state.name}: ${routing.nativeState}');
+  print('${map.state.name}: ${map.message}');
+}
+```
+
+Route failures retain available HTTP status codes (for example 401) in
+`errorCode`. Common negative codes are `-1001` engine not initialized,
+`-1002` offline data not ready, `-1003` data version mismatch, `-1004` invalid
+arguments, `-1005` timeout, `-1006` interrupted, `-1007` network unavailable,
+and `-1` other failures/no routes. `errorDetails.code` identifies the category;
+native codes and diagnostic details remain in `errorDetails`. An empty route
+list without an explicit error is normalized to `NO_ROUTES`.
+
+Route requests support all thirteen `SupportedHazmatType` values, `truckAxleCount`,
+`emissionClasses` (`euro0` through `euro9`), `honorRestrictions`, and toll selections
+in `SupportedRoadInfo`. Axle count is separate from the three truck dimensions.
+The native SDK decides which options a provider supports: emission classes and
+the restriction policy are online Flexible API settings and are omitted offline.
+Offline cargo classes use the native engine's cargo-to-map-tag mapping. Use
+`polyline6` for offline-capable routes. Toll response data remains in `roadInfo`;
+service restriction records are available through `route.restrictionViolations`
+or `response.errorDetails['restrictionViolations']` on failure. Cached routes and
+iOS fused reroutes preserve these fields and the request parameters.
+
+Read published countries before selecting a download catalog:
+
+```dart
+final catalog = await offline.listCountries();
+final country = catalog.countries.first;
+await offline.syncRegions(countries: [country.code]);
+final regions = await offline.fetchRegions(country: country.code);
+// Or request several countries, retaining separate native catalog errors:
+final combined = await offline.fetchRegionsForCountries(['bel', 'lux']);
+```
+
+`initialize()` keeps the native SDK's default data source. To select one explicitly,
+initialize after shutdown with one of these configurations:
+
+```dart
+await offline.initialize(configuration: OfflineDataConfiguration.latest(
+  'https://nb-oregon-cdn.nextbillion.io/navigation/latest.json',
+));
+// Alternatively, use OfflineDataConfiguration.fixed(
+//   dataRootUrl: 'https://nb-oregon-cdn.nextbillion.io/navigation/20261111',
+//   ambientVersion: '1.0.1',
+// ). Never combine a latest URL with a fixed release/version.
+```
+
+Discovery caching, release adoption, existing-download migration and fallback
+remain owned by the selected native SDK. A new data source requires shutdown and
+reinitialization. Do not rewrite or delete existing local download directories.
+Region `name` is a display label; `catalogName`, `adminLevel`, `adminType`, and
+`source` retain published metadata without assuming every country has counties.
+
+Navigation 4.2.0 and Maps Flutter 4.0.0 share one Swift package for iOS Maps 2.4.0.
+[Maps Flutter release](https://pub.dev/packages/nb_maps_flutter/versions/4.0.0)
+
+Use `pauseRegion`, `resumeRegion`, `cancelRegion`, and `deleteRegion` with the same
+catalog ID. IDs must be positive 32-bit integers because native map catalogs have
+that limit. Cancellation retains persisted data. Deletion is not transactional;
+inspect both child results and reread installed data after a partial failure.
+An operation's completed Future or a transfer percentage of 100 is not proof that
+both datasets are installed or that map display resources are ready.
+
+For a disconnected cold start, call `initialize`, subscribe to `progress` to
+restore routing status from the native local catalog, and call
+`listInstalledMapRegions` for local map records. These do not fetch an online
+catalog. `fetchRegions` can access the network and preserves separate
+`routingError`, `mapError`, and `installedMapError` fields alongside usable rows.
+`getPreviewStatus` reports independent display resource probes. Android's native
+Navigation facade exposes only the cached-style probe; unavailable bundle,
+sprite, and TileJSON probes are null, not inferred as ready.
+
+The default route mode remains `onlineOnly`. Choose `offlineOnly`,
+`onlinePreferred`, `offlinePreferred`, or `smart` with `configure` to change
+process-wide initial routing and rerouting policy. `getConfiguration` reads that
+policy. `NBNavigation.fetchRoute` returns `routeSource` from the actual native
+request. Both full-screen and embedded navigation use the native hybrid provider.
+Keep the original `DirectionsRoute` when launching navigation so native guidance,
+annotations, and request options survive the Dart round trip.
+The additional `unmetered` download policy is Android-only; iOS explicitly rejects
+it. Routing progress counters are tiles, while map progress counters are bytes.
+
+Native operation errors use `PlatformException` with structured native details;
+management responses also retain per-subsystem error codes. Offline initial-route
+failures retain the existing `DirectionsRouteResponse` error contract and include
+`errorDetails`. The routing and map SDKs can fail independently. A healthy engine
+or installed endpoint regions do not guarantee full coverage of a journey.
+
+Android's combined native operations can throw after changing one subsystem.
+These failures are exposed as `OfflineRegionOperationException` (also a
+`PlatformException`). Its `progress`, `installedMapRead`, and `installedMap`
+describe bounded, local observations after the error. Missing observations mean
+unknown state; they do not establish rollback or acknowledge either action's
+success. The download manager displays this distinction and refreshes local data.
+
+Download page tokens and progress subscriptions have independent lifetimes.
+Release only your own token/subscription; this does not cancel SDK downloads or
+stop other listeners. `shutdown` is process-level teardown and should be called
+only after navigation and download pages are closed. This plugin does not install
+an Android foreground download service or promise persistent iOS background
+downloads. Downloads should be exercised in the foreground and resumed as needed.
+
+Open **Offline Downloads** from the example home screen to test downloads independently
+of map rendering and navigation. The same page is available from the download
+button on **Offline Navigation**. It needs no location permission and preserves
+the current routing mode when changing the download network policy.
+
+The manager has separate available-region, task, and installed-data tabs, country
+and name/ID filtering, manual region-ID entry, routing-tile and map-byte progress,
+pause/resume/cancel/delete controls, preview probes, engine diagnostics, and recent
+operation results. Deletion asks for confirmation. It restores local data before
+loading the online catalog, so a failed catalog request does not hide installed
+packages. Closing the page releases only its own session and progress listener.
+
+The Diagnostics tab can save a default, Latest, or fixed-version data source
+after the engine is shut down. The selection is stored in app-private storage
+and used by all three offline example screens on their next initialization.
+Changing the source does not delete previously downloaded regions.
+
+**Offline Route Lab** provides editable request JSON and N1–N14 plus truck-field
+presets without requiring a map or location permission for route requests.
+Coordinates use `[longitude, latitude]`. Choose a routing mode, calculate a
+route, inspect the actual source and native error details, select alternatives,
+and launch full-screen, preview, or embedded navigation. Location permission is
+requested when launching navigation. The presets require matching downloaded
+regions for offline routing; they do not prove restriction enforcement without
+a known road fixture.
+
+Use **Save Route Cache**, terminate the app, reopen the lab, initialize the
+engine, and choose **Restore Route Cache** to verify process recovery. The page
+shows saved and current process IDs and labels the cached source as historical.
+Restoring a cache does not perform a route request or prove a fresh offline
+route calculation. Cached route JSON removes credentials and preserves native
+guidance metadata. **Verify JSON Round-trip** checks structural preservation;
+**Export Report** copies a redacted report and saves it in app-private storage.
+Reports redact credential fields and URLs; launchable caches remove credentials.
+
+Launch the example with a valid key:
+
+```sh
+cd example
+flutter run --dart-define=ACCESS_KEY=YOUR_ACCESS_KEY
+```
+
+The **Offline Navigation** screen includes route source display and both
+navigation presentations.
+Acceptance should include: online preparation, disconnected restart, offline map
+display and routing, deviation/rerouting, missing regional data, partial failures,
+and recovery when connectivity returns. Offline speech also depends on an
+available device TTS voice. Run the account-free native bridge smoke test with:
+
+```sh
+cd example
+flutter test integration_test/offline_bridge_test.dart -d <device-id>
+```
+
+For physical regression, use the guarded runner. It builds the target first,
+runs that explicit binary, checks the test identity, and serializes Flutter
+builds. Failed builds and output from a previously installed target are rejected.
+The private JSON file must contain `ACCESS_KEY` and stay outside the repository.
+
+```sh
+cd example
+FLUTTER_BIN=/path/to/flutter python3 test_driver/run_device_regression.py \
+  --platform ios --device <usb-udid> --config /absolute/private-test-config.json \
+  --target integration_test/offline_bridge_test.dart \
+  --expected 'new truck options survive a real route request'
+```
+
+Use `--platform android --mode profile` for Android AOT regression. Other targets
+are `offline_download_device_test.dart` (real download/control/delete),
+`offline_boundary_device_test.dart` (uncached/cached boundaries),
+`offline_route_lab_device_test.dart` (cache/export and 100 valid navigation
+sessions), `offline_demo_controls_device_test.dart` (data-source UI), and
+`pr70_review_device_test.dart` (N1–N14). Supply the matching test title with
+`--expected`; the route matrix accepts `--define REVIEW_ROUTE_ONLY=true`.
+Route fixtures are populated through the real editor controller to avoid
+on-device test keyboard-client changes; this does not certify every IME.
+Memory samples distinguish Android PSS from iOS RSS and sampled weak references.
+Object counts and RSS alone are not a complete leak or stability audit.
+
+The independent-process runners install an AOT app once, then terminate and
+relaunch it without reinstalling between preparation and disconnected checks:
+
+```sh
+FLUTTER_BIN=/path/to/flutter bash ios/Tests/run_offline_acceptance.sh \
+  <usb-iphone-udid> /absolute/private-test-config.json
+FLUTTER_BIN=/path/to/flutter python3 android/Tests/run_offline_cold_start.py \
+  <android-device-id> /absolute/private-test-config.json
+```
+
+The iOS XCTest controls system connectivity and GPS for full-screen and embedded
+rerouting. Keep the device unlocked and allow system permission prompts. The
+Android runner verifies system disconnection, different process IDs, all five
+route policies, and cached-route native navigation; it does not certify real
+GPS deviation/rerouting. It temporarily grants the test app's location permission
+and restores the earlier grants. Both runners restore network settings and
+delete only their explicitly owned region. Android diagnostic options
+`--keep-data-on-failure` and `--reuse-fixture` allow investigation without another
+download; finish with `--cleanup-only` and the same device/config. Results are
+saved under `example/build/device-test-reports/`.
+
+After building the example for iOS Simulator in Debug, run native route and view
+release checks from the repository root against an already booted simulator,
+without a key or downloads:
+
+```sh
+bash ios/Tests/run_simulator_tests.sh <device-id>
 ```
 
 ### Required Permissions
@@ -300,6 +595,7 @@ NBNavigation.startNavigation(config);
     this.onNavigationCancelling,
     this.onArriveAtWaypoint,
     this.onRerouteFromLocation,
+    this.onNavigationError,
   });
   ```
 #### Parameters
@@ -311,6 +607,7 @@ By utilizing the *NavigationLauncherConfig* class, you can customize the navigat
 * onNavigationCancelling: A callback that is triggered when navigation is being canceled.
 * onArriveAtWaypoint: A callback that is triggered when arriving at a waypoint.
 * onRerouteFromLocation: A callback that is triggered when rerouting from a specific location.
+* onNavigationError: Receives native view initialization or progress-stream errors, including `PlatformException` with code `INVALID_ARGUMENT` for an invalid cached iOS route. If omitted, errors go to Flutter's normal error handler.
   
 ### Example Usage
 ```
@@ -334,6 +631,9 @@ NBNavigationView(
   },
   onRerouteFromLocation: (location) {
     // Handle rerouting from location
+  },
+  onNavigationError: (error) {
+    // Show an initialization or progress error to the user.
   },
 );
 ```

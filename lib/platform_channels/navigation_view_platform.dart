@@ -1,5 +1,3 @@
-// ignore_for_file: unnecessary_getters_setters
-
 part of '../nb_navigation_flutter.dart';
 
 typedef ProgressChangeCallback = void Function(NavigationProgress? progress);

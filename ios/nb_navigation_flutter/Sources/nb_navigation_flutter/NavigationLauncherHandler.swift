@@ -26,11 +26,13 @@ class NavigationLauncherHandler: MethodChannelHandler {
         switch call.method {
         case MethodID.NAVIGATION_LAUNCH_NAVIGATION:
             guard let args = call.arguments as? [String : Any] else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Missing navigation configuration", details: nil))
                 return
             }
 
             let (routes, routeIndex)  = Convert.convertNavigationRoutes(arguments: args)
             if routes.isEmpty || routeIndex == nil {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "No valid navigation route", details: nil))
                 return
             }
             var enableDissolvedRoute = true
@@ -54,7 +56,10 @@ class NavigationLauncherHandler: MethodChannelHandler {
             }
             
             let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes,index: routeIndex ?? 0)
-            let viewController = UIApplication.shared.keyWindow?.rootViewController
+            guard let viewController = navigationPresenter() else {
+                result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No navigation presenter available", details: nil))
+                return
+            }
             
             let navigationViewController = NavigationViewController(for: routes, routeIndex: routeIndex, navigationOptions: navigationOptions)
             navigationViewController.delegate = self
@@ -63,35 +68,69 @@ class NavigationLauncherHandler: MethodChannelHandler {
             navigationViewController.showsArrivalWaypointSheet = showsArrivalWaypointSheet
             navigationViewController.showsSpeed = showSpeed
             navigationViewController.usesNightStyleWhileInTunnel = darkModeInTunnel
-            viewController?.present(navigationViewController, animated: true)
+            viewController.present(navigationViewController, animated: true)
+            result(nil)
             break
             
         case MethodID.NAVIGATION_PREVIEW_NAVIGATION:
-            let viewController = UIApplication.shared.keyWindow?.rootViewController as? UINavigationController
             guard let args = call.arguments as? [String : Any] else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Missing preview configuration", details: nil))
                 return
             }
 
             guard let route = Convert.convertDirectionsRoute(arguments: args) else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "No valid preview route", details: nil))
+                return
+            }
+            guard let viewController = navigationPresenter() else {
+                result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No preview presenter available", details: nil))
                 return
             }
 
             var navigationModeStyle: NbmapNavigation.Style = NavStyleManager.customDayStyle
             
             if let mapStyleUrl = args["mapStyle"] as? String {
-                navigationModeStyle.mapStyleURL = URL(string: mapStyleUrl)!
+                guard let url = URL(string: mapStyleUrl) else {
+                    result(FlutterError(code: "INVALID_ARGUMENT", message: "Invalid preview map style URL", details: nil))
+                    return
+                }
+                navigationModeStyle.mapStyleURL = url
             }
             
             let previewController = NavigationPreviewController(route: route,style: navigationModeStyle)
-            viewController?.pushViewController(previewController, animated: true)
+            if let navigation = viewController as? UINavigationController {
+                navigation.pushViewController(previewController, animated: true)
+            } else {
+                viewController.present(ModalPreviewNavigationController(rootViewController: previewController), animated: true)
+            }
+            result(nil)
             break
             
         default:
             break
         }
     }
-    
+    /// Resolve the controller attached to this Flutter engine, including its scene.
+    private func navigationPresenter() -> UIViewController? {
+        guard let controller = MethodChannelManager.shared.viewControllerProvider?(),
+              controller.viewIfLoaded?.window != nil else { return nil }
+        var presenter: UIViewController = controller.navigationController ?? controller
+        while let presented = presenter.presentedViewController { presenter = presented }
+        return presenter
+    }
+}
 
+/// A modal root cannot be popped. Give it a close action owned by its container.
+final class ModalPreviewNavigationController: UINavigationController {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        topViewController?.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close, target: self, action: #selector(closePreview))
+    }
+
+    @objc private func closePreview() {
+        dismiss(animated: true)
+    }
 }
 
 extension NavigationLauncherHandler : NavigationViewControllerDelegate {

@@ -27,9 +27,15 @@ migrate_working_dir/
 **/doc/api/
 .dart_tool/
 .packages
+example/offline_test_config.local.json
 Podfile.lock
 Cartfile.resolved
 build
+
+# Local test reports and results
+/outputs/
+/PR70_REVIEW_AND_REGRESSION_2026-11-06.md
+*.xcresult/
 
 # Android NDK build artifacts
 .cxx/

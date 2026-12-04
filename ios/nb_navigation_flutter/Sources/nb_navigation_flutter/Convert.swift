@@ -19,7 +19,8 @@ public class Convert {
     
     static let mapOptions = [
         "flexible": NBMapOption.valhalla,
-        "fast": NBMapOption.none
+        "fast": NBMapOption.none,
+        "none": NBMapOption.none
     ]
     
     static let measurements = [
@@ -30,24 +31,18 @@ public class Convert {
     class func convertRouteRequestParams(arguments: Any?) -> NBNavRouteOptions? {
         guard let arguments = arguments as? String else { return nil }
         let options = jsonStringToDictionary(arguments)
-        var routeOptions: NBNavRouteOptions?
         let mode = options["mode"] as? String
-        
-        var allWayPoints: [Waypoint] = []
-        if let points = options["waypoints"] as? [Any], !points.isEmpty {
-            let waypoints = points.map { point in
-                return convertWayPoint(point: point as! [Double])
+        guard let origin = convertWayPoint(point: options["origin"]),
+              let destination = convertWayPoint(point: options["destination"]) else { return nil }
+        var allWayPoints = [origin]
+        if let value = options["waypoints"], !(value is NSNull) {
+            guard let points = value as? [Any] else { return nil }
+            for point in points {
+                guard let waypoint = convertWayPoint(point: point) else { return nil }
+                allWayPoints.append(waypoint)
             }
-            allWayPoints.append(contentsOf: waypoints)
         }
-        
-        if let origin = options["origin"] as? [Double], let destination = options["destination"] as? [Double] {
-            let originWayPoint = convertWayPoint(point: origin)
-            let destinationWayPoint = convertWayPoint(point: destination)
-
-            allWayPoints.insert(originWayPoint, at: 0)
-            allWayPoints.append(destinationWayPoint)
-        }
+        allWayPoints.append(destination)
         
         if let approaches = options["approaches"] as? [String], approaches.count == allWayPoints.count - 1 {
             for (index, approache) in approaches.enumerated() {
@@ -55,13 +50,7 @@ public class Convert {
             }
         }
         
-        if !allWayPoints.isEmpty {
-            routeOptions = NBNavRouteOptions(waypoints: allWayPoints, profile: convertMode(mode: mode) ?? .car)
-        }
-        
-        guard let routeOptions = routeOptions else {
-            return nil
-        }
+        let routeOptions = NBNavRouteOptions(waypoints: allWayPoints, profile: convertMode(mode: mode) ?? .car)
         
         let locale = options["language"] as? String ?? Locale.defaultLanguageValue
         routeOptions.locale = Locale.init(identifier: locale)
@@ -94,8 +83,11 @@ public class Convert {
             routeOptions.hazmatTypes = hazmatTypes
         }
         
-        if let shapeFormat = options["geometry"] as? String {
-            routeOptions.shapeFormat = RouteShapeFormat(description: shapeFormat)!
+        if let value = options["geometry"], !(value is NSNull) {
+            guard let name = value as? String,
+                  let format = RouteShapeFormat(description: name),
+                  format == .polyline || format == .polyline6 else { return nil }
+            routeOptions.shapeFormat = format
         }
         
         if let truckSize = options["truckSize"] as? [Int] {
@@ -112,6 +104,20 @@ public class Convert {
 
         if let truckAxleLoad = options["truckAxleLoad"] as? Double {
             routeOptions.truckAxleLoad = truckAxleLoad
+        }
+        if let value = options["truckAxleCount"], !(value is NSNull) {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let count = Int(exactly: number.doubleValue),
+                  count >= Int(Int32.min), count <= Int(Int32.max) else { return nil }
+            routeOptions.truckAxleCount = count
+        }
+        if let value = options["emissionClasses"], !(value is NSNull) {
+            guard let classes = value as? [String] else { return nil }
+            routeOptions.emissionClasses = classes.map { NBNavigationEmissionClass(rawValue: $0) }
+        }
+        if let value = options["honorRestrictions"], !(value is NSNull) {
+            guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+            routeOptions.honorRestrictions = number.boolValue
         }
 
         if let allow = options["allow"] as? String {
@@ -148,10 +154,17 @@ public class Convert {
         return navigationMode[mode]
     }
     
-    class func convertWayPoint(point: [Double]) -> Waypoint {
-        let latitude = point[1]
-        let longitude = point[0]
-        
+    class func convertWayPoint(point: Any?) -> Waypoint? {
+        guard let values = point as? [Any], values.count == 2,
+              let longitudeNumber = values[0] as? NSNumber,
+              let latitudeNumber = values[1] as? NSNumber,
+              CFGetTypeID(longitudeNumber) != CFBooleanGetTypeID(),
+              CFGetTypeID(latitudeNumber) != CFBooleanGetTypeID(),
+              longitudeNumber.doubleValue.isFinite, latitudeNumber.doubleValue.isFinite,
+              (-180...180).contains(longitudeNumber.doubleValue),
+              (-90...90).contains(latitudeNumber.doubleValue) else { return nil }
+        let latitude = latitudeNumber.doubleValue
+        let longitude = longitudeNumber.doubleValue
         let pointLocation = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
         let wayPoint = Waypoint(coordinate: pointLocation, name: "\(latitude),\(longitude)")
         return wayPoint
@@ -181,21 +194,23 @@ public class Convert {
         }
         
         options["mode"] = routeOptions.profileIdentifier.rawValue
-        options["language"] = routeOptions.locale.languageCode
+        options["language"] = routeOptions.locale.identifier
         options["unit"] = routeOptions.distanceMeasurementSystem.description
         options["alternatives"] = routeOptions.includesAlternativeRoutes
-        options["option"] = routeOptions.mapOption.rawValue
+        // The SDK calls its fast provider "none"; Flutter's public name is fast.
+        options["option"] = routeOptions.mapOption == .none ? "fast" : routeOptions.mapOption.rawValue
         options["departureTime"] = routeOptions.departureTime
         options["overview"] = routeOptions.routeShapeResolution.description
         options["avoid"] = routeOptions.avoid
         options["geometry"] = routeOptions.shapeFormat.description
-        options["truckSize"] = routeOptions.truckSize
-        options["truckWeight"] = routeOptions.truckWeight
+        options["truckSize"] = routeOptions.truckSize.isEmpty ? nil : routeOptions.truckSize
+        // Zero is the native SDK's unset sentinel, not a valid Dart truck load.
+        options["truckWeight"] = routeOptions.truckWeight == 0 ? nil : routeOptions.truckWeight
         options["allow"] = routeOptions.allow
         options["routeType"] = routeOptions.routeType?.rawValue
 
         if (!routeOptions.hazmatTypes.isEmpty) {
-            options["hazmatType"] = routeOptions.hazmatTypes.description.components(separatedBy: ";")
+            options["hazmatType"] = routeOptions.hazmatTypes.description.split(whereSeparator: { $0 == "|" || $0 == ";" }).map(String.init)
         }
         
         if (!approaches.isEmpty) {
@@ -204,6 +219,9 @@ public class Convert {
 
         options["crossBorder"] = routeOptions.crossBorder
         options["truckAxleLoad"] = routeOptions.truckAxleLoad
+        options["truckAxleCount"] = routeOptions.truckAxleCount == 0 ? nil : routeOptions.truckAxleCount
+        options["emissionClasses"] = routeOptions.emissionClasses.map { $0.rawValue }
+        options["honorRestrictions"] = routeOptions.honorRestrictions
         options["prefer"] = routeOptions.prefer.description
         options["truckType"] = routeOptions.truckTypes.description.components(separatedBy: "|")
         options["roadInfo"] = routeOptions.roadInfo.map { $0.rawValue }
@@ -221,11 +239,11 @@ public class Convert {
                     return ([], nil)
                 }
                 if let singleRouteJson = launcherConfig["route"] as? String, !singleRouteJson.isEmpty {
-                    let singleRoute = modifyRoute(routeOptions: routeOptions, routeJson: singleRouteJson)
+                    guard let singleRoute = modifyRoute(routeOptions: routeOptions, routeJson: singleRouteJson) else { return ([], nil) }
                     var routes: [Route] = []
                     if let routeJsons = launcherConfig["routes"] as? [String], !routeJsons.isEmpty {
-                        routeJsons.forEach { jsonString in
-                            let route = modifyRoute(routeOptions: routeOptions, routeJson: jsonString)
+                        for jsonString in routeJsons {
+                            guard let route = modifyRoute(routeOptions: routeOptions, routeJson: jsonString) else { return ([], nil) }
                             routes.append(route)
                         }
                     } else {
@@ -243,11 +261,26 @@ public class Convert {
         
     }
     
-    class func modifyRoute(routeOptions: NBNavRouteOptions, routeJson: String) -> Route {
+    class func modifyRoute(routeOptions: NBNavRouteOptions, routeJson: String) -> Route? {
         let json = jsonStringToDictionary(routeJson)
+        // SDK 4.1.4 force-unwraps decoded root and step polylines. Validate the
+        // complete payload before its initializer can reach those operations.
+        guard routeOptions.waypoints.count >= 2,
+              NavigationRouteCodec.validGeometry(json["geometry"], format: routeOptions.shapeFormat, minimumPoints: 2),
+              let legs = json["legs"] as? [[String: Any]], !legs.isEmpty else { return nil }
+        for leg in legs {
+            guard let steps = leg["steps"] as? [[String: Any]], !steps.isEmpty else { return nil }
+            for step in steps {
+                if let geometry = step["geometry"], !(geometry is NSNull),
+                   !NavigationRouteCodec.validGeometry(geometry, format: routeOptions.shapeFormat) { return nil }
+            }
+        }
         let route = Route.init(json: json, waypoints: routeOptions.waypoints, options: routeOptions)
+        NavigationRouteCodec.restoreComponentResources(in: route, from: json)
         route.speechLocale = routeOptions.locale
-        route.modifyRoute()
+        if json["_nbFlutterGuidanceReady"] as? Bool != true {
+            route.modifyRoute()
+        }
 
         return route
     }
@@ -304,7 +337,7 @@ public class Convert {
             }
         }
      
-        let navigationService = NBNavigationService(routes: routes, routeIndex: index, simulating: simulate)
+        let navigationService = NBNavigation.makeNavigationService(routes: routes, routeIndex: index, simulating: simulate)
         
         let navigationOptions = NavigationOptions(styles: navigationModeStyle, navigationService: navigationService)
         return navigationOptions

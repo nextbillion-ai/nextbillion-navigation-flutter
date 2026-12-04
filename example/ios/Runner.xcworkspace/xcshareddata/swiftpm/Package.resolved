@@ -1,12 +1,30 @@
 {
   "pins" : [
     {
-      "identity" : "maps-native-distribution",
+      "identity" : "maps-ios-distribution",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/nextbillion-ai/maps-native-distribution",
+      "location" : "https://github.com/nextbillion-ai/maps-ios-distribution",
       "state" : {
-        "revision" : "bc433203b09fb8e4e44e2a16dd15fae6ec0f7d1a",
-        "version" : "2.1.7"
+        "revision" : "288125ef39dec22298377dc728f918dbf033c374",
+        "version" : "2.4.0"
+      }
+    },
+    {
+      "identity" : "navigation-ios-distribution",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nextbillion-ai/navigation-ios-distribution",
+      "state" : {
+        "revision" : "4b4d7151985a88dfcfc7b07cc0da3f694f73ac3c",
+        "version" : "4.2.0"
+      }
+    },
+    {
+      "identity" : "turf-distribution",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nextbillion-ai/turf-distribution",
+      "state" : {
+        "revision" : "218886c5681702c207952b27eae3f2ab73677bf5",
+        "version" : "3.0.1"
       }
     }
   ],

@@ -1,0 +1,156 @@
+package ai.nextbillion.navigation.nb_navigation_flutter
+
+import android.os.Handler
+import android.os.Looper
+import ai.nextbillion.maps.Nextbillion
+import ai.nextbillion.maps.exceptions.NbmapConfigurationException
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import java.time.Duration
+import java.net.UnknownHostException
+import java.net.SocketTimeoutException
+import ai.nextbillion.kits.directions.models.DirectionsRoute
+import org.json.JSONObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [28], shadows = [RouteRequestAccountShadow::class])
+class RouteBridgeErrorTest {
+    @Test fun newRoutingFieldsSurvivePublishedSdkModelsAndCachedRoutes() {
+        val params = RouteFetcherHandler.prepareRouteRequest("""{"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"flexible","mode":"truck","truckAxleCount":6,"emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info"]}""")
+        assertEquals(6, params.truckAxleCount())
+        assertEquals(listOf("euro5", "euro6"), params.emissionClasses())
+        assertEquals(true, params.honorRestrictions())
+        assertEquals(listOf("gas", "flammable_liquid", "toxic"), params.hazmatType())
+        val route = DirectionsRoute.builder().distance(1.0).duration(2.0).routeOptions(params).build()
+        val restored = Convert.navigationRoute(Convert.routeToJson(route)).routeOptions()!!
+        assertEquals(params.truckAxleCount(), restored.truckAxleCount())
+        assertEquals(params.honorRestrictions(), restored.honorRestrictions())
+        assertEquals(params.emissionClasses(), restored.emissionClasses())
+        assertEquals(params.roadInfo(), restored.roadInfo())
+    }
+
+    @Test fun newHttpExceptionPreservesStatusMessageAndRestrictionDetails() {
+        val body = """{"msg":"Restricted road","restriction_violations":[{"type":"height","limit":0,"vehicle_value":4.5,"offset":0}]}"""
+            .toResponseBody("application/json".toMediaType())
+        val response = retrofit2.Response.error<ai.nextbillion.kits.directions.models.DirectionsResponse>(422, body)
+        val error = ai.nextbillion.navigation.core.routefetcher.NavigationRouteException.fromResponse(response)
+        val mapped = RouteBridgeError.response(RuntimeException("wrapped", error))
+        assertEquals(422, mapped["errorCode"])
+        assertEquals("Restricted road", mapped["message"])
+        val details = mapped["errorDetails"] as Map<*, *>
+        val violation = (details["restrictionViolations"] as List<*>).single() as Map<*, *>
+        assertEquals(0.0, violation["limit"])
+        assertEquals(0, violation["offset"])
+        assertNull(violation["geometry"])
+    }
+    @Test fun serverStatusAndMessageSurviveMapping() {
+        for (status in listOf(400, 401, 403, 422, 500)) {
+            val value = RouteBridgeError.response(RuntimeException("{\"status\":$status,\"msg\":\"Denied\"}"))
+            assertEquals(status, value["errorCode"])
+            assertEquals("Denied", value["message"])
+            assertEquals("HTTP_ERROR", (value["errorDetails"] as Map<*, *>)["code"])
+        }
+    }
+    @Test fun invalidArgumentsTimeoutAndNetworkUseCommonCodes() {
+        assertEquals(-1004, RouteBridgeError.response(IllegalArgumentException("bad params"))["errorCode"])
+        assertEquals(-1005, RouteBridgeError.response(SocketTimeoutException())["errorCode"])
+        assertEquals(-1007, RouteBridgeError.response(UnknownHostException())["errorCode"])
+    }
+    @Test fun publishedSdkHttpEnvelopeRetainsStatusEvenWithoutBody() {
+        val value = RouteBridgeError.response(Exception("Request failed with code:401 message: body:null"))
+        assertEquals(401, value["errorCode"])
+        assertEquals("HTTP_ERROR", (value["errorDetails"] as Map<*, *>)["code"])
+        assertFalse((value["errorDetails"] as Map<*, *>)["recoverable"] as Boolean)
+    }
+    @Test fun publishedNativeEngineEnvelopeKeepsCodeAndReadableMessage() {
+        val value = RouteBridgeError.response(RuntimeException("""{"error":{"code":"dataNotReady","message":"Missing tiles","details":{}}}"""))
+        assertEquals(-1002, value["errorCode"])
+        assertEquals("Missing tiles", value["message"])
+        assertEquals("dataNotReady", (value["errorDetails"] as Map<*, *>)["nativeEngineCode"])
+    }
+    @Test fun missingAccountIsAnInitializationFailureEvenInsideParserError() {
+        assertEquals(-1001, RouteBridgeError.response(IllegalArgumentException("Invalid route parameters", NbmapConfigurationException()))["errorCode"])
+    }
+    @Test fun fastOptionAndRoadInfoUseNativeRequestContract() {
+        val json = """{"origin":[-77.1712,38.8822],"destination":[-77.156,38.886],"option":"fast","roadInfo":["max_speed","truck_route"]}"""
+        val params = RouteFetcherHandler.prepareRouteRequest(json)
+        assertNull(params.option())
+        assertEquals(listOf("max_speed", "truck_route"), params.roadInfo())
+        for (bad in listOf("", "not JSON", json.replace("[\"max_speed\",\"truck_route\"]", "42"))) {
+            try { RouteFetcherHandler.prepareRouteRequest(bad); fail("Invalid parameters accepted") }
+            catch (error: IllegalArgumentException) { assertEquals(-1004, RouteBridgeError.response(error)["errorCode"]) }
+        }
+    }
+    @Test fun optionalRoadInfoAcceptsNullMissingAndEmptyButRejectsWrongTypes() {
+        val base = """{"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"flexible"}"""
+        assertNotNull(RouteFetcherHandler.prepareRouteRequest(base))
+        for (value in listOf("null", "[]", "[\"max_speed\"]")) {
+            assertNotNull(RouteFetcherHandler.prepareRouteRequest(base.dropLast(1) + ",\"roadInfo\":$value}"))
+        }
+        for (value in listOf("42", "true", "\"max_speed\"", "[42]", "[null]", "[true]")) {
+            try {
+                RouteFetcherHandler.prepareRouteRequest(base.dropLast(1) + ",\"roadInfo\":$value}")
+                fail("Invalid roadInfo accepted: $value")
+            } catch (error: IllegalArgumentException) {
+                assertEquals(-1004, RouteBridgeError.response(error)["errorCode"])
+            }
+        }
+    }
+    @Test fun fastAndFlexibleOptionsSurviveSerializationCachingAndNativeRelaunch() {
+        for (option in listOf("fast", "none", "flexible")) {
+            val params = RouteFetcherHandler.prepareRouteRequest("""{"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"$option"}""")
+            val route = DirectionsRoute.builder().distance(1.0).duration(1.0).routeOptions(params).build()
+            val encoded = Convert.routeToJson(route)
+            val expected = if (option == "flexible") "flexible" else "fast"
+            assertEquals(expected, JSONObject(encoded).getJSONObject("routeOptions").getString("option"))
+            val restored = Convert.navigationRoute(encoded)
+            assertEquals(if (expected == "fast") null else "flexible", restored.routeOptions()!!.option())
+            assertEquals(encoded, Convert.routeToJson(restored))
+        }
+    }
+    @Test fun completedDiagnosticReadsReturnImmediatelyOnlyOnce() {
+        var replies = 0
+        val gate = FailureProbeGate(Handler(Looper.getMainLooper())) { replies++ }
+        gate.start()
+        gate.progressComplete()
+        assertEquals(0, replies)
+        gate.installedComplete()
+        assertEquals(1, replies)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        gate.installedComplete()
+        assertEquals(1, replies)
+    }
+    @Test fun missingDiagnosticReadIsBoundedAndDetachCancelsReply() {
+        var replies = 0
+        val gate = FailureProbeGate(Handler(Looper.getMainLooper())) { replies++ }
+        gate.start()
+        gate.progressComplete()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1499))
+        assertEquals(0, replies)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(1, replies)
+        val detached = FailureProbeGate(Handler(Looper.getMainLooper())) { replies++ }
+        detached.start(); detached.close()
+        detached.progressComplete(); detached.installedComplete()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        assertEquals(1, replies)
+    }
+}
+
+/** Only supplies the account default needed by the SDK JSON builder. Route
+ * parsing, SDK models, error mapping and production transformations are real. */
+@Implements(Nextbillion::class, isInAndroidSdk = false)
+class RouteRequestAccountShadow {
+    companion object {
+        @JvmStatic @Implementation fun getAccessKey(): String = "unit-test-account"
+        @JvmStatic @Implementation fun getBaseUri(): String = "https://api.nextbillion.io"
+    }
+}
