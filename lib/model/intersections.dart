@@ -1,6 +1,7 @@
 part of '../nb_navigation_flutter.dart';
 
 class Intersection {
+  Map<String, dynamic>? _nativeJson;
   List<num>? bearings;
   List<String>? classes;
   List<dynamic>? entry;
@@ -20,23 +21,34 @@ class Intersection {
   });
 
   factory Intersection.fromJson(Map<String, dynamic> map) {
+    final rawBearings = map['bearings'] as List? ?? [];
+    final valid = [
+      for (var i = 0; i < rawBearings.length; i++)
+        if (rawBearings[i] is num && (rawBearings[i] as num).isFinite) i
+    ];
+    final rawEntry = map['entry'] as List?;
+    int index(dynamic value) =>
+        value is int && valid.contains(value) ? valid.indexOf(value) : -1;
     return Intersection(
-      bearings: (map['bearings'] as List?)?.cast<num>().toList() ?? [],
+      bearings: [for (final i in valid) rawBearings[i] as num],
       classes: (map['classes'] as List?)?.whereType<String>().toList() ?? [],
-      entry: (map['entry'] as List?)?.whereType<bool>().toList() ?? [],
-      inCount: (map['intersection_in'] ?? map['in']) as int? ?? -1,
+      entry: rawEntry == null
+          ? []
+          : [for (final i in valid) i < rawEntry.length && rawEntry[i] == true],
+      inCount: index(map['intersection_in'] ?? map['in']),
       lanes: (map['lanes'] as List?)
-          ?.map((lane) => Lane.fromJson(lane as Map<String, dynamic>))
+          ?.map((lane) => Lane.fromJson((lane as Map).cast<String, dynamic>()))
           .toList(),
-      outCount: (map['intersection_out'] ?? map['out']) as int? ?? -1,
+      outCount: index(map['intersection_out'] ?? map['out']),
       location: map['location'] != null
-          ? Coordinate.fromJson(map['location'] as Map<String, dynamic>)
+          ? Coordinate.fromJson(
+              (map['location'] as Map).cast<String, dynamic>())
           : null,
-    );
+    ).._nativeJson = _copyRouteMetadata(map, ['lanes', 'location']);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'bearings': bearings,
       'classes': classes,
       'entry': entry,
@@ -44,7 +56,7 @@ class Intersection {
       'lanes': lanes?.map((lane) => lane.toJson()).toList(),
       'intersection_out': _validIndex(outCount),
       'location': location?.toJson(),
-    };
+    });
   }
 
   int _validIndex(int? index) =>
@@ -54,6 +66,7 @@ class Intersection {
 }
 
 class Lane {
+  Map<String, dynamic>? _nativeJson;
   List<String>? indications;
   bool? valid;
   bool? active;
@@ -74,15 +87,15 @@ class Lane {
       valid: map['valid'] as bool?,
       active: map['active'] as bool?,
       validIndication: map['valid_indication'] as String?,
-    );
+    ).._nativeJson = _copyRouteJson(map);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'indications': indications,
       'valid': valid,
       'active': active,
       'valid_indication': validIndication,
-    };
+    });
   }
 }

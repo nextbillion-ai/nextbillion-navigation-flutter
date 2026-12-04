@@ -93,7 +93,12 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
             return nil
         case "initialize":
             try requireAccount()
-            try await NBNavigation.initializeOffline()
+            guard (NGLRegionalOffline.self as AnyClass).responds(to:
+                NSSelectorFromString("configureWithMapsBaseUrl:ambientBaseUrl:catalogSources:")) else {
+                throw BridgeFailure("UNSUPPORTED_MAPS_SDK",
+                    "Navigation 4.2.0 requires an iOS Maps SDK that supports regional offline configuration.")
+            }
+            try await NBNavigation.initializeOffline(config: try Self.dataConfiguration(args))
             attachProgress()
             return nil
         case "shutdown":
@@ -103,7 +108,7 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
             return nil
         default: break
         }
-        let initializedMethods: Set<String> = ["syncRegions", "fetchRegions", "listInstalledMapRegions", "downloadRegion",
+        let initializedMethods: Set<String> = ["listCountries", "syncRegions", "fetchRegions", "listInstalledMapRegions", "downloadRegion",
             "pauseRegion", "resumeRegion", "cancelRegion", "deleteRegion", "getPreviewStatus", "healthCheck",
             "getRegionBoundary", "beginDownloadPage", "refreshMapResources"]
         guard initializedMethods.contains(call.method) else { return FlutterMethodNotImplemented }
@@ -112,16 +117,26 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
             throw BridgeFailure("ENGINE_NOT_INITIALIZED", "Call NBNavigation.offline.initialize first")
         }
         switch call.method {
+        case "listCountries":
+            let catalog = try await NBNavigation.listOfflineCountries(syncMode: args["force"] as? Bool == true ? .force : .auto)
+            return Self.countryCatalogMap(catalog)
         case "syncRegions":
-            _ = try await NBNavigation.syncOfflineRegionList(syncMode: args["force"] as? Bool == true ? .force : .auto)
+            _ = try await NBNavigation.syncOfflineRegionList(syncMode: args["force"] as? Bool == true ? .force : .auto,
+                                                            countries: try Self.countries(args))
             _ = try await NBNavigation.listOfflineMapCatalog()
             return nil
         case "fetchRegions":
-            guard let country = args["country"] as? String,
-                  !country.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw BridgeFailure("INVALID_ARGUMENT", "country must not be blank")
+            let selection: [String]
+            if let countries = try Self.countries(args) {
+                selection = countries
+            } else {
+                guard let country = args["country"] as? String,
+                      !country.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw BridgeFailure("INVALID_ARGUMENT", "country must not be blank")
+                }
+                selection = [country.trimmingCharacters(in: .whitespacesAndNewlines)]
             }
-            let result = await NBNavigation.fetchRegionLists(countries: [country])
+            let result = await NBNavigation.fetchRegionLists(countries: selection)
             return [
                 "regions": result.regionRows.map(Self.regionMap),
                 "routingError": result.routeError as Any,
@@ -166,7 +181,7 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
                 return try await NBNavigation.getOfflineRegionBoundary(regionId: id,
                     fetchDetailIfMissing: false).geoJson
             } catch {
-                // In 4.1.4 the native missing-detail error is thrown before the
+                // The native missing-detail error can be thrown before the
                 // facade's empty-string fallback can fetch anything. Keep local
                 // reads offline and explicitly warm detail only when requested.
                 guard args["fetchIfMissing"] as? Bool != false,
@@ -202,7 +217,59 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
         }
     }
 
-    private static func regionId(_ args: [String: Any]) throws -> Int64 {
+    static func countries(_ args: [String: Any]) throws -> [String]? {
+        guard let value = args["countries"] else { return nil }
+        guard let values = value as? [String], !values.isEmpty else {
+            throw BridgeFailure("INVALID_ARGUMENT", "countries must be a nonempty string list")
+        }
+        let result = values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard result.allSatisfy({ !$0.isEmpty }) else {
+            throw BridgeFailure("INVALID_ARGUMENT", "countries must not contain blank values")
+        }
+        return result
+    }
+
+    static func dataConfiguration(_ args: [String: Any]) throws -> OfflineInitializeConfig? {
+        let keys = ["latestUrl", "dataRootUrl", "ambientVersion"]
+        guard keys.contains(where: { args[$0] != nil }) else { return nil }
+        var values: [String: String] = [:]
+        for key in keys where args[key] != nil {
+            guard let value = args[key] as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw BridgeFailure("INVALID_ARGUMENT", "\(key) must be a nonblank string")
+            }
+            values[key] = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard (values["latestUrl"] != nil && values["dataRootUrl"] == nil && values["ambientVersion"] == nil)
+                || (values["latestUrl"] == nil && values["dataRootUrl"] != nil && values["ambientVersion"] != nil) else {
+            throw BridgeFailure("INVALID_ARGUMENT", "Set latestUrl or dataRootUrl with ambientVersion")
+        }
+        for key in ["latestUrl", "dataRootUrl"] where values[key] != nil {
+            guard let url = URL(string: values[key]!), ["http", "https"].contains(url.scheme ?? ""),
+                  !(url.host ?? "").isEmpty else {
+                throw BridgeFailure("INVALID_ARGUMENT", "\(key) must be an absolute HTTP(S) URL")
+            }
+        }
+        if let version = values["ambientVersion"],
+           version.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]*$", options: .regularExpression) == nil {
+            throw BridgeFailure("INVALID_ARGUMENT", "ambientVersion must be a version identifier")
+        }
+        return OfflineInitializeConfig(offline: .init(dataRootUrl: values["dataRootUrl"],
+            ambientVersion: values["ambientVersion"], latestUrl: values["latestUrl"]))
+    }
+
+    static func countryCatalogMap(_ catalog: OfflineCountryCatalog) -> [String: Any] {
+        func dataInfo(_ info: OfflineCountryDataInfo) -> [String: Any] {
+            ["version": info.version, "sizeBytes": info.sizeBytes, "itemCount": info.itemCount]
+        }
+        return ["updated": catalog.updated, "countries": catalog.countries.map { country -> [String: Any] in
+            ["code": country.code, "iso2": country.iso2, "iso3": country.iso3, "name": country.name,
+             "path": country.path, "adminLevel": country.adminLevel, "regionCount": country.regionCount,
+             "routing": country.nav.map(dataInfo) as Any, "maps": country.maps.map(dataInfo) as Any,
+             "dataset": country.dataset, "updated": country.updated]
+        }]
+    }
+
+    static func regionId(_ args: [String: Any]) throws -> Int64 {
         guard let value = args["regionId"] as? NSNumber,
               CFGetTypeID(value) != CFBooleanGetTypeID(),
               value.doubleValue.isFinite,
@@ -273,6 +340,8 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
     private static func regionMap(_ row: NBNavigation.OfflineRegionListRow) -> [String: Any] {
         ["regionId": row.regionId, "name": row.displayName, "country": row.country as Any,
          "adminL1": row.adminL1 as Any, "adminL2": row.adminL2 as Any, "adminL3": row.adminL3 as Any,
+         "catalogName": row.routeRegion?.name as Any, "adminLevel": row.routeRegion?.adminLevel as Any,
+         "adminType": row.routeRegion?.adminType as Any, "source": row.routeRegion?.source as Any,
          "hasRouting": row.routeRegion != nil, "hasMapTiles": row.mapRegion != nil,
          "routingSizeBytes": row.routeSizeBytes as Any, "mapSizeBytes": row.mapSizeBytes as Any,
          "routingVersion": row.routeRegion?.version as Any, "mapVersion": row.mapRegion?.version as Any,
@@ -283,12 +352,12 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
          "routingTilesDone": row.routeRegion?.tilesDone as Any,
          "routingTilesTotal": row.routeRegion?.tilesTotal as Any]
     }
-    private static func progressMap(_ value: NBNavigation.OfflineRegionProgress) -> [String: Any] {
+    static func progressMap(_ value: NBNavigation.OfflineRegionProgress) -> [String: Any] {
         ["regionId": value.regionId, "routing": value.routeNetwork.map(subtaskMap) as Any,
          "mapTiles": value.mapTile.map(subtaskMap) as Any, "overallState": value.overallState.rawValue,
          "overallPercent": value.overallPercent, "updatedAtMs": milliseconds(value.updatedAt)]
     }
-    private static func subtaskMap(_ value: NBNavigation.OfflineSubtaskProgress) -> [String: Any] {
+    static func subtaskMap(_ value: NBNavigation.OfflineSubtaskProgress) -> [String: Any] {
         ["state": value.state.rawValue, "percent": value.percent,
          "downloaded": value.downloaded as Any, "total": value.total as Any,
          "message": value.message as Any, "error": value.error as Any]
@@ -302,6 +371,51 @@ struct BridgeFailure: Error {
 }
 
 enum NavigationBridgeError {
+    /// Positive values retain HTTP status. Negative values are bridge-defined
+    /// and stable across Android/iOS; Swift enum ordinals are never public codes.
+    static func routeResponse(_ error: Error) -> [String: Any] {
+        let failure = flutterError(error)
+        let native = error as NSError
+        var details = failure.details as? [String: Any] ?? [:]
+        var code = failure.code
+        var status: Int?
+        var current: NSError? = native
+        var visited = Set<ObjectIdentifier>()
+        while let value = current, visited.insert(ObjectIdentifier(value)).inserted {
+            if !value.navigationRestrictionViolations.isEmpty {
+                details["restrictionViolations"] = value.navigationRestrictionViolations.map(NavigationRouteCodec.restrictionMap)
+            }
+            let underlying = flutterError(value)
+            if underlying.code != "EXECUTION_FAILED" {
+                code = underlying.code
+                details.merge(underlying.details as? [String: Any] ?? [:]) { _, new in new }
+            }
+            // Some SDK routing providers use NBDirectionsErrorDomain for URL
+            // failures while retaining the Foundation URL error number.
+            if !(value is NavigationError) {
+                switch value.code {
+                case NSURLErrorTimedOut: code = "TIMEOUT"
+                case NSURLErrorCancelled: code = "INTERRUPTED"
+                case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+                     NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+                     NSURLErrorDNSLookupFailed: code = "NETWORK_UNAVAILABLE"
+                default: break
+                }
+            }
+            if !(value is NavigationError), value.domain != NSURLErrorDomain,
+               (400...599).contains(value.code) { status = value.code }
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        if status != nil { code = "HTTP_ERROR" }
+        details["recoverable"] = status.map { $0 >= 500 } ?? ["NETWORK_UNAVAILABLE", "TIMEOUT", "INTERRUPTED", "OFFLINE_DATA_NOT_READY"].contains(code)
+        let codes = ["ENGINE_NOT_INITIALIZED": -1001, "OFFLINE_DATA_NOT_READY": -1002,
+                     "OFFLINE_DATA_VERSION_MISMATCH": -1003, "INVALID_ARGUMENT": -1004,
+                     "TIMEOUT": -1005, "INTERRUPTED": -1006, "NETWORK_UNAVAILABLE": -1007]
+        details["code"] = code
+        return ["message": failure.message ?? "Route request failed",
+                "errorCode": status ?? codes[code] ?? -1, "errorDetails": details]
+    }
+
     static func flutterError(_ error: Error) -> FlutterError {
         if let failure = error as? BridgeFailure {
             return FlutterError(code: failure.code, message: failure.message, details: ["recoverable": false])
@@ -325,9 +439,19 @@ enum NavigationBridgeError {
         case NavigationError.internalError: code = "INTERNAL_ERROR"
         case NavigationError.insufficientMemory: code = "INSUFFICIENT_MEMORY"
         case NavigationError.unsupportedAction: code = "UNSUPPORTED_ACTION"
-        case NavigationError.engineSuperseded: code = "ENGINE_NOT_INITIALIZED"
+        case NavigationError.engineSuperseded: code = "INTERRUPTED"
         default:
-            if native.domain == NSURLErrorDomain {
+            if native.domain == "com.valhalla.mobile.sdk" {
+                // The C SDK sometimes returns NSError instead of the Swift
+                // NavigationError wrapper. These are stable numeric SDK codes.
+                code = [1: "INVALID_ARGUMENT", 2: "ENGINE_NOT_INITIALIZED", 3: "OFFLINE_DATA_NOT_READY",
+                        4: "OFFLINE_DATA_VERSION_MISMATCH", 5: "UNSUPPORTED_ACTION", 6: "INVALID_ARGUMENT",
+                        7: "EXECUTION_FAILED", 8: "TIMEOUT", 9: "INTERRUPTED", 10: "INTERNAL_ERROR",
+                        11: "INSUFFICIENT_MEMORY", 12: "OFFLINE_REGION_NOT_FOUND", 13: "OFFLINE_REGION_ALREADY_ACTIVE",
+                        14: "OFFLINE_REGION_NOT_DOWNLOADING", 15: "OFFLINE_REGION_NOT_PAUSED",
+                        16: "OFFLINE_REGION_DELETE_FAILED", 17: "OFFLINE_REGION_CANCEL_FAILED",
+                        18: "OFFLINE_REGION_INVALID_STATE", 23: "INTERRUPTED"][native.code] ?? "EXECUTION_FAILED"
+            } else if native.domain == NSURLErrorDomain {
                 switch native.code {
                 case NSURLErrorTimedOut: code = "TIMEOUT"
                 case NSURLErrorCancelled: code = "INTERRUPTED"

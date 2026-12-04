@@ -3,6 +3,8 @@ part of '../nb_navigation_flutter.dart';
 /// Represents the request parameters for a route.
 /// Refer to Navigation API https://docs.nextbillion.ai/docs/navigation/api/navigation
 class RouteRequestParams {
+  Map<String, dynamic>? _nativeJson;
+
   /// The origin point of route request.
   LatLng origin;
 
@@ -26,7 +28,8 @@ class RouteRequestParams {
   /// [SupportedAvoid.none]
   /// Please note that when this parameter is not provided in the input, [SupportedAvoid.ferry] are set to be avoided by default.
   /// When this parameter is provided, only the mentioned objects are avoided.
-  @Deprecated("This property is deprecated. Use [RouteRequestParams.avoidType] instead.")
+  @Deprecated(
+      "This property is deprecated. Use [RouteRequestParams.avoidType] instead.")
   List<SupportedAvoid>? avoid;
 
   /// The route elements to avoid when calculating routes.
@@ -168,6 +171,16 @@ class RouteRequestParams {
   /// Please note this parameter is effective only when `mode=truck`.
   num? truckAxleLoad;
 
+  /// Axle count, including trailers. The native Flexible API accepts 2..20.
+  int? truckAxleCount;
+
+  /// Online Flexible API emission classes. Native SDKs omit these offline.
+  List<SupportedEmissionClass>? emissionClasses;
+
+  /// Online Flexible API restriction policy; the SDK defaults to false.
+  /// Offline engines currently omit this online-only policy.
+  bool? honorRestrictions;
+
   /// Possible values are: [taxi], [hov]
   String? allow;
 
@@ -188,24 +201,24 @@ class RouteRequestParams {
 
   /// Prioritizes truck-friendly roads when calculating routes.
   /// This configuration aims to maximize truck-friendly road inclusion in the final route.
-  /// 
+  ///
   /// **Requirements:**
   /// - Only effective when `option=flexible` and `mode=truck`
   /// - The `truck_type` setting is ineffective without this parameter
-  /// 
+  ///
   /// **Allowed Values:**
   /// - [SupportedPrefer.truckRoute]
   SupportedPrefer? prefer;
 
   /// Specifies the types of truck for route calculation.
   /// This parameter works in conjunction with [prefer] parameter.
-  /// 
+  ///
   /// **Requirements:**
   /// - Only effective when `option=flexible`, `mode=truck`, and `prefer=truck_route`
-  /// 
+  ///
   /// **Allowed Values:**
   /// - [SupportedTruckType.rigidTruck] - Rigid truck type
-  /// - [SupportedTruckType.semiTrailer] - Semi-trailer truck type  
+  /// - [SupportedTruckType.semiTrailer] - Semi-trailer truck type
   /// - [SupportedTruckType.bDouble] - B-double truck type
   /// - [SupportedTruckType.roadTrain] - Road train truck type
   /// - [SupportedTruckType.genericTruck] - Generic truck type
@@ -236,24 +249,28 @@ class RouteRequestParams {
     this.approaches,
     this.crossBorder,
     this.truckAxleLoad,
+    this.truckAxleCount,
+    this.emissionClasses,
+    this.honorRestrictions,
     this.allow,
     this.roadInfo = const [SupportedRoadInfo.maxSpeed],
     this.routeType,
     this.prefer,
     this.truckType,
-  }) : assert(
-  mode != ValidModes.truck ||
-      (truckWeight == null || (truckWeight >= 1 && truckWeight <= 100000)),
-  'truckWeight must be between 1 and 100000 kg when mode is truck',
-  ),
+  })  : assert(
+          mode != ValidModes.truck ||
+              (truckWeight == null ||
+                  (truckWeight >= 1 && truckWeight <= 100000)),
+          'truckWeight must be between 1 and 100000 kg when mode is truck',
+        ),
         assert(
-        mode != ValidModes.truck ||
-            (truckSize == null ||
-                (truckSize.length == 3 &&
-                    truckSize[0] <= 1000 &&
-                    truckSize[1] <= 5000 &&
-                    truckSize[2] <= 5000)),
-        'truckSize must have exactly 3 values [height, width, length] and must not exceed: height=1000 cm, width=5000 cm, length=5000 cm when mode is truck',
+          mode != ValidModes.truck ||
+              (truckSize == null ||
+                  (truckSize.length == 3 &&
+                      truckSize[0] <= 1000 &&
+                      truckSize[1] <= 5000 &&
+                      truckSize[2] <= 5000)),
+          'truckSize must have exactly 3 values [height, width, length] and must not exceed: height=1000 cm, width=5000 cm, length=5000 cm when mode is truck',
         );
 
   factory RouteRequestParams.fromJson(Map<String, dynamic> map) {
@@ -274,6 +291,7 @@ class RouteRequestParams {
 
     List<int>? parseTruckSize(dynamic value) {
       if (value is List) {
+        if (value.isEmpty) return null;
         return value.map((item) {
           if (item is String) {
             return int.tryParse(item) ?? 0;
@@ -290,9 +308,11 @@ class RouteRequestParams {
       altCount: map['altCount'] as int?,
       alternatives: map['alternatives'] as bool?,
       // ignore: deprecated_member_use_from_same_package
-      avoid: (map['avoid'] as List<dynamic>?)?.map((x) => SupportedAvoid.fromValue(x as String?)).toList(),
-      avoidType: (map['avoidType'] as List?)?.map((x) => x.toString()).toList() ??
-          (map['avoid'] as List?)?.map((x) => x.toString()).toList() ??
+      avoid: (map['avoid'] as List<dynamic>?)
+          ?.map((x) => SupportedAvoid.fromValue(x as String?))
+          .toList(),
+      avoidType: (map['avoid'] as List?)?.map((x) => x.toString()).toList() ??
+          (map['avoidType'] as List?)?.map((x) => x.toString()).toList() ??
           [],
       baseUrl: map['baseUrl'] as String?,
       departureTime: map['departureTime'] as int?,
@@ -303,49 +323,58 @@ class RouteRequestParams {
       origin: parseLatLng(map['origin']),
       overview: ValidOverview.fromValue(map['overview'] as String?),
       simulation: map['simulation'] as bool?,
-      truckWeight: map['truckWeight'] as int?,
+      truckWeight: map['truckWeight'] == 0 ? null : map['truckWeight'] as int?,
       truckSize: parseTruckSize(map['truckSize']),
       unit: SupportedUnits.fromValue(map['unit'] as String?),
       option: SupportedOption.fromValue(map['option'] as String?),
       geometry: SupportedGeometry.fromValue(map["geometry"] as String?),
       waypoints: (map['waypoints'] as List?)
-          ?.map((point) => parseLatLng(point))
-          .toList() ??
+              ?.map((point) => parseLatLng(point))
+              .toList() ??
           [],
       hazmatType: (map['hazmatType'] as List<dynamic>?)
-          ?.map((x) => SupportedHazmatType.fromValue(x as String?))
-          .whereType<SupportedHazmatType>()
-          .toList() ??
+              ?.map((x) => SupportedHazmatType.fromValue(x as String?))
+              .whereType<SupportedHazmatType>()
+              .toList() ??
           [],
       approaches: (map['approaches'] as List<dynamic>?)
-          ?.map((x) => SupportedApproaches.fromValue(x as String?))
-          .whereType<SupportedApproaches>()
-          .toList() ??
+              ?.map((x) => SupportedApproaches.fromValue(x as String?))
+              .whereType<SupportedApproaches>()
+              .toList() ??
           [],
       crossBorder: map['crossBorder'] as bool?,
       truckAxleLoad: (map['truckAxleLoad'] as num?)?.toDouble(),
+      truckAxleCount: (map['truckAxleCount'] as num?)?.toInt(),
+      emissionClasses: (map['emissionClasses'] as List?)
+          ?.map((dynamic value) =>
+              SupportedEmissionClass.fromValue(value as String?))
+          .whereType<SupportedEmissionClass>()
+          .toList(),
+      honorRestrictions: map['honorRestrictions'] as bool?,
       allow: map['allow'] as String?,
       roadInfo: (map['roadInfo'] as List<dynamic>?)
-          ?.map((x) => SupportedRoadInfo.fromValue(x as String?))
-          .whereType<SupportedRoadInfo>()
-          .toList() ??
+              ?.map((x) => SupportedRoadInfo.fromValue(x as String?))
+              .whereType<SupportedRoadInfo>()
+              .toList() ??
           [SupportedRoadInfo.maxSpeed],
       routeType: RouteType.fromValue(map['routeType'] as String?),
       prefer: SupportedPrefer.fromValue(map['prefer'] as String?),
       truckType: (map['truckType'] as List<dynamic>?)
-          ?.map((x) => SupportedTruckType.fromValue(x as String?))
-          .whereType<SupportedTruckType>()
-          .toList() ??
+              ?.map((x) => SupportedTruckType.fromValue(x as String?))
+              .whereType<SupportedTruckType>()
+              .toList() ??
           [],
-    );
+    ).._nativeJson = _copyRouteMetadata(map, ['avoidType']);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'altCount': altCount,
       'alternatives': alternatives,
       // ignore: deprecated_member_use_from_same_package
-      'avoid': avoidType?.isNotEmpty == true ? avoidType : avoid?.map((e) => e.description).toList(),
+      'avoid': avoidType?.isNotEmpty == true
+          ? avoidType
+          : avoid?.map((e) => e.description).toList(),
       'approaches': approaches?.map((e) => e.description).toList(),
       'baseUrl': baseUrl,
       'departureTime': departureTime,
@@ -365,11 +394,16 @@ class RouteRequestParams {
       'hazmatType': hazmatType?.map((e) => e.description).toList(),
       'crossBorder': crossBorder,
       'truckAxleLoad': truckAxleLoad,
+      'truckAxleCount': truckAxleCount,
+      'emissionClasses': emissionClasses?.map((value) => value.name).toList(),
+      'honorRestrictions': honorRestrictions,
       'allow': allow,
       'roadInfo': roadInfo?.map((e) => e.description).toList(),
       'routeType': routeType?.description,
       'prefer': prefer?.description,
-      'truckType': truckType?.isNotEmpty == true ? truckType?.map((e) => e.description).toList() : null,
-    };
+      'truckType': truckType?.isNotEmpty == true
+          ? truckType?.map((e) => e.description).toList()
+          : null,
+    });
   }
 }

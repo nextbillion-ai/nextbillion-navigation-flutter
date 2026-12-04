@@ -27,6 +27,8 @@ public class EmbeddedNavigationView : NSObject, FlutterPlatformView, FlutterStre
     var navigationController: NavigationViewController?
     var _eventSink: FlutterEventSink? = nil
     private var disposed = false
+    private var initializationError: FlutterError?
+    private var readyNotified = false
     
     
     init(messenger: FlutterBinaryMessenger, frame: CGRect, viewId: Int64, args: Any?) {
@@ -45,12 +47,14 @@ public class EmbeddedNavigationView : NSObject, FlutterPlatformView, FlutterStre
         self.eventChannel.setStreamHandler(self)
         
         guard let args = args as? [String : Any] else {
+            initializationError = FlutterError(code: "INVALID_ARGUMENT", message: "Missing navigation configuration", details: nil)
             return
         }
         
         let (routes, routeIndex)  =  Convert.convertNavigationRoutes(arguments: args)
 
         if routes.isEmpty || routeIndex == nil {
+            initializationError = FlutterError(code: "INVALID_ARGUMENT", message: "No valid navigation route", details: nil)
             return
         }
         var enableDissolvedRoute = true
@@ -121,7 +125,22 @@ public class EmbeddedNavigationView : NSObject, FlutterPlatformView, FlutterStre
     
     public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         guard !disposed else { return FlutterError(code: "DISPOSED", message: "Navigation view disposed", details: nil) }
+        if let initializationError {
+            // Emit an event error: failing the listen handshake is reported as
+            // an uncaught Flutter framework error instead of a stream error.
+            events(initializationError)
+            return nil
+        }
         _eventSink = events
+        // Match Android's ready handshake after Dart has registered its
+        // per-view callbacks. Progress alone did not expose the controller on
+        // iOS, leaving onNavigationViewReady permanently uncalled.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.disposed, !self.readyNotified,
+                  self._eventSink != nil, self.navigationController != nil else { return }
+            self.readyNotified = true
+            self.channel.invokeMethod("onNavigationReady", arguments: true)
+        }
         return nil
     }
     

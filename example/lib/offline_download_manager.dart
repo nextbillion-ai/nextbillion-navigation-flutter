@@ -1,18 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'offline_diagnostics.dart';
+import 'offline_test_store.dart';
 
 /// A map-free download screen. All data operations use Navigation SDK APIs.
 class OfflineDownloadManager extends StatefulWidget {
   static const title = 'Offline Downloads';
 
-  const OfflineDownloadManager({super.key, this.offline});
+  const OfflineDownloadManager(
+      {super.key,
+      this.offline,
+      this.store,
+      this.initialCountry = 'United States'});
 
   final OfflineNavigation? offline;
+  final OfflineTestStore? store;
+  final String initialCountry;
 
   @override
   State<OfflineDownloadManager> createState() => _OfflineDownloadManagerState();
@@ -26,7 +34,7 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
   bool _diagnosticsSelected = false;
   late final OfflineNavigation _offline =
       widget.offline ?? NBNavigation.offline;
-  final _country = TextEditingController(text: 'United States');
+  late final _country = TextEditingController(text: widget.initialCountry);
   final _search = TextEditingController();
   final _regionId = TextEditingController();
   StreamSubscription<List<OfflineRegionProgress>>? _subscription;
@@ -35,6 +43,7 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
   bool _initializing = false;
   bool _ready = false;
   bool _loadingCatalog = false;
+  List<OfflineCountry> _countries = [];
   bool _refreshingLocal = false;
   bool _refreshAgain = false;
   bool _changingPolicy = false;
@@ -56,6 +65,8 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
   int _engineEpoch = 0;
   int _progressEvents = 0;
   DateTime? _lastProgressAt;
+  late final _store = widget.store ?? OfflineTestStore();
+  String _source = 'SDK default';
 
   Future<T> _call<T>(String method, Future<T> Function() action,
           {Map<String, Object?> arguments = const {}}) =>
@@ -104,7 +115,11 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
             'Regional offline maps require TomTom. Initialize the SDK with TomTom first.');
       }
       if (!mounted) return;
-      await _call('initialize', _offline.initialize);
+      final source = await _store.read('data-source') ?? <String, dynamic>{};
+      final dataConfiguration = OfflineTestStore.configurationFromJson(source);
+      _source = offlineDebugJson(source.isEmpty ? {'kind': 'default'} : source);
+      await _call('initialize',
+          () => _offline.initialize(configuration: dataConfiguration));
       if (!mounted) return;
       final pageId =
           await _call('beginDownloadPage', _offline.beginDownloadPage);
@@ -167,6 +182,8 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
       final map = error.progress?.mapTiles;
       return '${error.message ?? error.code} (${error.code})\n'
           'The operation may have partially completed. A failure does not mean both tasks were rolled back.\n'
+          'Acknowledgements — routing: ${error.outcome.routing.state.name} (${error.outcome.routing.nativeState}); '
+          'map: ${error.outcome.mapTiles.state.name} (${error.outcome.mapTiles.nativeState}).\n'
           'Routing: ${error.progress?.routing?.nativeState ?? "Unknown"}; '
           'Map: ${map?.nativeState ?? "Unknown"}; '
           'Local maps: ${!error.installedMapRead ? "Read failed or timed out" : error.installedMap == null ? "No installation record" : error.installedMap!.packagesComplete ? "Installed" : "Incomplete installation"}';
@@ -246,8 +263,23 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
     final epoch = _engineEpoch;
     try {
       try {
-        await _call('syncRegions', () => _offline.syncRegions(force: force),
+        final published = await _call(
+            'listCountries', () => _offline.listCountries(force: force),
             arguments: {'force': force});
+        if (!mounted || epoch != _engineEpoch) return;
+        setState(() {
+          _countries = published.countries;
+        });
+      } catch (error) {
+        errors.add('Country catalog: ${_errorText(error)}');
+      }
+      try {
+        await _call('syncRegions',
+            () => _offline.syncRegions(force: force, countries: [country]),
+            arguments: {
+              'force': force,
+              'countries': [country]
+            });
       } catch (error) {
         errors.add('Sync: ${_errorText(error)}');
       }
@@ -365,9 +397,9 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
       if (!mounted) return;
       if (_operationVersions[id] == version) {
         final message =
-            '${_actionLabel(action)} · ${_name(id)}\nRouting: ${result.routing.state}'
+            '${_actionLabel(action)} · ${_name(id)}\nRouting: ${result.routing.state.name} (${result.routing.nativeState})'
             '${result.routing.message == null ? "" : " · ${result.routing.message}"}'
-            '\nMap: ${result.mapTiles.state}${result.mapTiles.message == null ? "" : " · ${result.mapTiles.message}"}';
+            '\nMap: ${result.mapTiles.state.name} (${result.mapTiles.nativeState})${result.mapTiles.message == null ? "" : " · ${result.mapTiles.message}"}';
         if (result.hasError) _operationErrors[id] = message;
         _show(message, error: result.hasError);
       }
@@ -682,96 +714,123 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
             ));
   }
 
-  Widget _diagnostics() =>
-      ListView(padding: const EdgeInsets.all(16), children: [
-        Text('Offline API and Runtime Status',
-            style: Theme.of(context).textTheme.titleMedium),
-        Text(
-            'Engine: ${_engineBusy ? "Changing" : _ready ? "Initialized" : "Not ready"}; Page session: ${_pageId == null ? "Unbound" : "Bound"}'),
-        Text(
-            'Progress subscription: ${_subscription == null ? "Stopped" : "Listening"}; $_progressEvents snapshots received'),
-        Text(
-            'Last snapshot: ${_lastProgressAt?.toLocal().toIso8601String() ?? "Not received yet"}'),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<NavigationRouteMode>(
-          isExpanded: true,
-          key: ValueKey('route-mode-${_routeMode.name}'),
-          initialValue: _routeMode,
-          decoration: const InputDecoration(labelText: 'Global Routing Mode'),
-          items: NavigationRouteMode.values
-              .map((mode) =>
-                  DropdownMenuItem(value: mode, child: Text(mode.name)))
-              .toList(),
-          onChanged: !_ready || _changingPolicy
-              ? null
-              : (value) => _setRouteMode(value!),
-        ),
-        const Text(
-            'This mode applies to initial route requests and rerouting throughout the example.',
-            style: TextStyle(fontSize: 12)),
-        Wrap(spacing: 8, runSpacing: 4, children: [
-          OutlinedButton(
-              onPressed: _engineBusy ? null : _readConfiguration,
-              child: const Text('Read Configuration')),
-          OutlinedButton(
-              onPressed: _engineBusy
+  Future<void> _editSource() async {
+    if (_ready || _initializing || _engineBusy) return;
+    try {
+      final saved = await _store.read('data-source') ?? {'kind': 'default'};
+      if (!mounted) return;
+      final selected = await showDialog<Map<String, dynamic>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _OfflineSourceDialog(initial: saved, store: _store),
+      );
+      if (mounted && selected != null) {
+        setState(() => _source = offlineDebugJson(selected));
+      }
+    } catch (error) {
+      _show(_errorText(error), error: true);
+    }
+  }
+
+  Widget _diagnostics() => ListView(
+          key: const ValueKey('offline-diagnostics-list'),
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Offline API and Runtime Status',
+                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+                'Engine: ${_engineBusy ? "Changing" : _ready ? "Initialized" : "Not ready"}; Page session: ${_pageId == null ? "Unbound" : "Bound"}'),
+            Text(
+                'Progress subscription: ${_subscription == null ? "Stopped" : "Listening"}; $_progressEvents snapshots received'),
+            Text(
+                'Last snapshot: ${_lastProgressAt?.toLocal().toIso8601String() ?? "Not received yet"}'),
+            const SizedBox(height: 8),
+            SelectableText('Data source: $_source'),
+            OutlinedButton(
+                onPressed:
+                    _ready || _initializing || _engineBusy ? null : _editSource,
+                child: const Text('Configure Data Source (Engine Stopped)')),
+            DropdownButtonFormField<NavigationRouteMode>(
+              isExpanded: true,
+              key: ValueKey('route-mode-${_routeMode.name}'),
+              initialValue: _routeMode,
+              decoration:
+                  const InputDecoration(labelText: 'Global Routing Mode'),
+              items: NavigationRouteMode.values
+                  .map((mode) =>
+                      DropdownMenuItem(value: mode, child: Text(mode.name)))
+                  .toList(),
+              onChanged: !_ready || _changingPolicy
                   ? null
-                  : () => _inspect('isMapDownloadSupported',
-                      _offline.isMapDownloadSupported),
-              child: const Text('Check Download Support')),
-          OutlinedButton(
-              onPressed: _engineBusy || _initializing
-                  ? null
-                  : () => _ready
-                      ? _inspect('initialize', _offline.initialize)
-                      : _initialize(),
-              child: const Text('Initialize Engine')),
-          OutlinedButton(
-              onPressed: !_ready
-                  ? null
-                  : () => _inspect(
-                      'refreshMapResources', _offline.refreshMapResources),
-              child: const Text('Refresh Map Resources')),
-          OutlinedButton(
-              onPressed: !_ready ? null : _healthCheck,
-              child: const Text('Engine Health Check')),
-          OutlinedButton(
-              onPressed: !_ready ? null : _toggleProgress,
-              child: Text(
-                  _subscription == null ? 'Resume Progress' : 'Stop Progress')),
-          OutlinedButton(
-              onPressed: !_ready ? null : _rebindPage,
-              child: const Text('Rebind Page Session')),
-          OutlinedButton(
-              onPressed: !_ready ||
-                      _pending.isNotEmpty ||
-                      _loadingCatalog ||
-                      _changingPolicy
-                  ? null
-                  : _shutdown,
-              child: const Text('Shut Down Offline Engine')),
-        ]),
-        const Divider(),
-        Row(children: [
-          const Expanded(
-              child: Text(
-                  'Last 80 calls (tap for arguments and response details)')),
-          IconButton(
-              tooltip: 'Copy Call History',
-              onPressed: () =>
-                  Clipboard.setData(ClipboardData(text: _methods.export())),
-              icon: const Icon(Icons.copy))
-        ]),
-        for (final entry in _methods.entries)
-          ListTile(
-            dense: true,
-            title: Text('${entry['method']} · ${entry['status']}'),
-            subtitle:
-                Text('${entry['startedAt']} · ${entry['elapsedMs'] ?? "…"} ms'),
-            onTap: () => _showDetails(
-                entry['method']! as String, offlineDebugJson(entry)),
-          ),
-      ]);
+                  : (value) => _setRouteMode(value!),
+            ),
+            const Text(
+                'This mode applies to initial route requests and rerouting throughout the example.',
+                style: TextStyle(fontSize: 12)),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              OutlinedButton(
+                  onPressed: _engineBusy ? null : _readConfiguration,
+                  child: const Text('Read Configuration')),
+              OutlinedButton(
+                  onPressed: _engineBusy
+                      ? null
+                      : () => _inspect('isMapDownloadSupported',
+                          _offline.isMapDownloadSupported),
+                  child: const Text('Check Download Support')),
+              OutlinedButton(
+                  onPressed: _engineBusy || _initializing
+                      ? null
+                      : () => _ready
+                          ? _inspect('initialize', _offline.initialize)
+                          : _initialize(),
+                  child: const Text('Initialize Engine')),
+              OutlinedButton(
+                  onPressed: !_ready
+                      ? null
+                      : () => _inspect(
+                          'refreshMapResources', _offline.refreshMapResources),
+                  child: const Text('Refresh Map Resources')),
+              OutlinedButton(
+                  onPressed: !_ready ? null : _healthCheck,
+                  child: const Text('Engine Health Check')),
+              OutlinedButton(
+                  onPressed: !_ready ? null : _toggleProgress,
+                  child: Text(_subscription == null
+                      ? 'Resume Progress'
+                      : 'Stop Progress')),
+              OutlinedButton(
+                  onPressed: !_ready ? null : _rebindPage,
+                  child: const Text('Rebind Page Session')),
+              OutlinedButton(
+                  onPressed: !_ready ||
+                          _pending.isNotEmpty ||
+                          _loadingCatalog ||
+                          _changingPolicy
+                      ? null
+                      : _shutdown,
+                  child: const Text('Shut Down Offline Engine')),
+            ]),
+            const Divider(),
+            Row(children: [
+              const Expanded(
+                  child: Text(
+                      'Last 80 calls (tap for arguments and response details)')),
+              IconButton(
+                  tooltip: 'Copy Call History',
+                  onPressed: () =>
+                      Clipboard.setData(ClipboardData(text: _methods.export())),
+                  icon: const Icon(Icons.copy))
+            ]),
+            for (final entry in _methods.entries)
+              ListTile(
+                dense: true,
+                title: Text('${entry['method']} · ${entry['status']}'),
+                subtitle: Text(
+                    '${entry['startedAt']} · ${entry['elapsedMs'] ?? "…"} ms'),
+                onTap: () => _showDetails(
+                    entry['method']! as String, offlineDebugJson(entry)),
+              ),
+          ]);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -897,7 +956,7 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
                                         controller: _country,
                                         key: const Key('download-country'),
                                         decoration: const InputDecoration(
-                                            labelText: 'Country (English name)',
+                                            labelText: 'Country name or code',
                                             hintText: 'e.g. United States'),
                                         onSubmitted: (_) =>
                                             unawaited(_loadCatalog()))),
@@ -916,6 +975,35 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
                                     icon: const Icon(Icons.sync),
                                     tooltip: 'Force Catalog Sync'),
                               ]),
+                          if (_countries.isNotEmpty)
+                            DropdownButton<String>(
+                              key: const Key('download-published-country'),
+                              isExpanded: true,
+                              hint: const Text('Published countries'),
+                              value: _countries
+                                  .where((country) =>
+                                      country.name == _country.text ||
+                                      country.code == _country.text)
+                                  .map((country) => country.code)
+                                  .firstOrNull,
+                              items: _countries
+                                  .map((country) => DropdownMenuItem(
+                                        value: country.code,
+                                        child: Text(
+                                            '${country.name} (${country.code}) — ${country.regionCount} regions'),
+                                      ))
+                                  .toList(),
+                              onChanged: !_ready || _loadingCatalog
+                                  ? null
+                                  : (code) {
+                                      if (code == null) return;
+                                      _country.text = _countries
+                                          .firstWhere(
+                                              (country) => country.code == code)
+                                          .name;
+                                      unawaited(_loadCatalog());
+                                    },
+                            ),
                           TextField(
                               controller: _search,
                               key: const Key('download-search'),
@@ -1142,6 +1230,73 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
     _country.dispose();
     _search.dispose();
     _regionId.dispose();
+    super.dispose();
+  }
+}
+
+class _OfflineSourceDialog extends StatefulWidget {
+  const _OfflineSourceDialog({required this.initial, required this.store});
+  final Map<String, dynamic> initial;
+  final OfflineTestStore store;
+  @override
+  State<_OfflineSourceDialog> createState() => _OfflineSourceDialogState();
+}
+
+class _OfflineSourceDialogState extends State<_OfflineSourceDialog> {
+  late final _controller = TextEditingController(
+      text: const JsonEncoder.withIndent('  ').convert(widget.initial));
+  String? _error;
+  bool _saving = false;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final json =
+          Map<String, dynamic>.from(jsonDecode(_controller.text) as Map);
+      OfflineTestStore.configurationFromJson(json);
+      await widget.store.write('data-source', json);
+      if (mounted) Navigator.pop(context, json);
+    } catch (error) {
+      if (mounted) setState(() => _error = redactOfflineText(error.toString()));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving,
+        child: AlertDialog(
+          title: const Text('Offline Data Source'),
+          content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text(
+                'Default: {"kind":"default"}\nLatest: {"kind":"latest","latestUrl":"https://host/latest.json"}\nFixed: {"kind":"fixed","dataRootUrl":"https://host/data/","ambientVersion":"version"}\nUse a valid source supplied by your data provider. Initialize after saving. All offline example screens use this setting.'),
+            TextField(
+                controller: _controller,
+                enabled: !_saving,
+                minLines: 5,
+                maxLines: 12,
+                decoration: InputDecoration(
+                    labelText: 'Source JSON', errorText: _error)),
+          ])),
+          actions: [
+            TextButton(
+                onPressed: _saving ? null : () => Navigator.pop(context),
+                child: const Text('Back')),
+            FilledButton(
+                onPressed: _saving ? null : _save, child: const Text('Save')),
+          ],
+        ),
+      );
+
+  @override
+  void dispose() {
+    _controller.dispose();
     super.dispose();
   }
 }

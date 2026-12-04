@@ -5,24 +5,42 @@ import ai.nextbillion.kits.directions.models.DirectionsRoute
 import ai.nextbillion.maps.location.modes.RenderMode
 import ai.nextbillion.navigation.ui.NavLauncherConfig
 import android.text.TextUtils
+import org.json.JSONObject
 
 /**
  * @author qiuyu
  * @Date 2023/2/23
  **/
 object Convert {
+    /** SDK null means the fast provider. Keep the public Flutter name on the
+     * wire, including cached routes and embedded reroute callbacks. */
+    fun routeToJson(route: DirectionsRoute): String {
+        val json = JSONObject(route.toJson())
+        json.optJSONObject("routeOptions")?.let { options ->
+            if (options.isNull("option") || options.optString("option") == "none") {
+                options.put("option", "fast")
+            }
+        }
+        return json.toString()
+    }
+
+    /** Restore the native provider sentinel before launching a Dart route. */
+    fun navigationRoute(json: String): DirectionsRoute {
+        val route = DirectionsRoute.fromJson(json)
+        val params = route.routeOptions() ?: return route
+        return if (params.option() == "fast" || params.option() == "none") {
+            route.toBuilder().routeOptions(params.toBuilder().option(null).build()).build()
+        } else route
+    }
+
     fun convertLauncherConfig(arguments: Map<*, *>): NavLauncherConfig.Builder? {
         val routesJson = arguments["routes"] as? List<*>
         val singleRouteJson = arguments["route"] as? String
-        if (!TextUtils.isEmpty(singleRouteJson)) {
-            var route = DirectionsRoute.fromJson(singleRouteJson)
-            val routes: MutableList<DirectionsRoute> = routesJson?.map { json -> DirectionsRoute.fromJson(json as String) }
+        if (!singleRouteJson.isNullOrEmpty()) {
+            val route = navigationRoute(singleRouteJson)
+            val routes: MutableList<DirectionsRoute> = routesJson?.map { json -> navigationRoute(json as String) }
                 ?.toMutableList() ?: mutableListOf()
-            if (route == null && routes.isNotEmpty()) {
-                route = routes.first()
-            }else if (route != null && routes.isEmpty()) {
-                routes.add(route)
-            }
+            if (routes.isEmpty()) routes.add(route)
             val configBuilder = NavLauncherConfig.builder(route)
             configBuilder.routes(routes)
 

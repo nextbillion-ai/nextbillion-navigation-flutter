@@ -76,7 +76,7 @@ final class OfflineAcceptanceTestHost {
             for child in view.subviews { if let map = find(child) { return map } }
             return nil
         }
-        for window in UIApplication.shared.windows {
+        for window in sceneWindows {
             if let map = find(window) {
                 return ["featureCount": map.visibleFeatures(in: map.bounds,
                     styleLayerIdentifiers: nil, predicate: nil).count,
@@ -101,10 +101,14 @@ final class OfflineAcceptanceTestHost {
             for child in current.subviews { if let found = view(child) { return found } }
             return nil
         }
-        for window in UIApplication.shared.windows {
+        for window in sceneWindows {
             if let root = window.rootViewController, let found = controller(root) { return found }
         }
         return nil
+    }
+
+    private var sceneWindows: [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
     }
 
     private func network(_ result: @escaping FlutterResult) {

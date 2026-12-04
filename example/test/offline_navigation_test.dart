@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'package:nb_navigation_flutter_example/offline_navigation.dart';
+import 'package:nb_navigation_flutter_example/offline_test_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -48,8 +49,8 @@ void main() {
       messenger.setMockMethodCallHandler(events, null);
       messenger.setMockMethodCallHandler(navigation, null);
     });
-    await tester
-        .pumpWidget(const MaterialApp(home: OfflineNavigationExample()));
+    await tester.pumpWidget(
+        MaterialApp(home: OfflineNavigationExample(store: _MemoryStore())));
     await tester.pumpAndSettle();
     void select(LatLng point) => tester
         .widget<NBMap>(find.byType(NBMap))
@@ -96,4 +97,9 @@ void main() {
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
+}
+
+class _MemoryStore extends OfflineTestStore {
+  @override
+  Future<Map<String, dynamic>?> read(String name) async => null;
 }

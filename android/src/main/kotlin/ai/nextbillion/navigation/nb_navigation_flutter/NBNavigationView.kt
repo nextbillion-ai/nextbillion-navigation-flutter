@@ -243,7 +243,7 @@ class NBNavigationView(
     }
 
     override fun onRerouteAlong(p0: DirectionsRoute?) {
-        methodChannel?.invokeMethod("onRerouteAlong", p0?.toJson())
+        methodChannel?.invokeMethod("onRerouteAlong", p0?.let { Convert.routeToJson(it) })
     }
 
     override fun onFailedReroute(p0: String?) {

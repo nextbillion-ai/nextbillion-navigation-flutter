@@ -1,6 +1,5 @@
 package ai.nextbillion.navigation.nb_navigation_flutter
 
-import ai.nextbillion.kits.directions.models.DirectionsRoute
 import ai.nextbillion.navigation.core.navigation.NavigationResultEventDispatcher
 import ai.nextbillion.navigation.core.navigation.NavigationResultListener
 import ai.nextbillion.navigation.nb_navigation_flutter.MethodID.NAVIGATION_ON_NAVIGATION_EXIT
@@ -44,7 +43,7 @@ class NavigationLauncherHandler(methodChannel: MethodChannel?) : MethodChannelHa
                 }
                 val routeJson = arguments?.get("route") as? String
                 routeJson?.let {
-                    val directionsRoute = DirectionsRoute.fromJson(routeJson)
+                    val directionsRoute = Convert.navigationRoute(routeJson)
                     intent.putExtra(
                         "directions_route_key",
                         directionsRoute

@@ -7,11 +7,13 @@
 
 import Foundation
 import Flutter
+import UIKit
 
 class MethodChannelManager {
     static let shared = MethodChannelManager()
     
     var navigationChannel: FlutterMethodChannel?
+    var viewControllerProvider: (() -> UIViewController?)?
     
     private init() {
     }

@@ -24,7 +24,8 @@ void main() {
 
     final file = File('test/navigation/route.json');
     final jsonString = await file.readAsString();
-    final Map<String, dynamic> json = jsonDecode(jsonString) as Map<String, dynamic>;
+    final Map<String, dynamic> json =
+        jsonDecode(jsonString) as Map<String, dynamic>;
     route = DirectionsRoute.fromJson(json);
   });
 
@@ -40,7 +41,7 @@ void main() {
     final expectedResponse = DirectionsRouteResponse(
       directionsRoutes: [],
       message: 'Test message',
-      errorCode: 0,
+      errorCode: -1,
     );
 
     when(channel.invokeMethod<Map<String, dynamic>>('route/fetchRoute', any))
@@ -173,6 +174,22 @@ void main() {
     final duration = await nbNavMethodChannel.getFormattedDuration(60);
 
     expect(duration, equals(expectedDuration));
+  });
+
+  test('nonfinite durations never reach native formatting or symbol rendering',
+      () async {
+    clearInteractions(channel);
+    for (final invalid in [
+      double.nan,
+      double.infinity,
+      double.negativeInfinity
+    ]) {
+      expect(await nbNavMethodChannel.getFormattedDuration(invalid), '');
+      route.duration = invalid;
+      expect(await nbNavMethodChannel.captureRouteDurationSymbol(route, true),
+          isNull);
+    }
+    verifyZeroInteractions(channel);
   });
 
   test('captureRouteDurationSymbol should return Uint8List', () async {

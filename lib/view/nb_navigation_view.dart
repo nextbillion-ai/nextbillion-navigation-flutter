@@ -14,6 +14,7 @@ class NBNavigationView extends StatefulWidget {
     this.onRerouteFromLocation,
     this.onRerouteAlongCallback,
     this.onRerouteFailureCallback,
+    this.onNavigationError,
   });
 
   /// The configuration for the navigation view.
@@ -39,6 +40,10 @@ class NBNavigationView extends StatefulWidget {
 
   /// Callback to be invoked when reroute fails if the user has set the callback when initializing the navigation view.
   final OnRerouteFailureCallback? onRerouteFailureCallback;
+
+  /// Reports native view initialization or progress-stream errors. If absent,
+  /// errors are reported through Flutter's normal error handler.
+  final ValueChanged<Object>? onNavigationError;
 
   @override
   State<NBNavigationView> createState() => _NBNavigationViewState();
@@ -81,6 +86,7 @@ class _NBNavigationViewState extends State<NBNavigationView> {
       onRerouteFromLocationCallback: widget.onRerouteFromLocation,
       onRerouteAlongCallback: widget.onRerouteAlongCallback,
       onRerouteFailureCallback: widget.onRerouteFailureCallback,
+      onNavigationError: widget.onNavigationError,
     );
     _controller = controller;
 

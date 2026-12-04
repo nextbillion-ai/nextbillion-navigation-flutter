@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,103 @@ import 'package:nb_navigation_flutter_example/offline_download_manager.dart';
 /// key or downloading data. Device download/reroute acceptance uses the demo.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('iOS route request conversion rejects malformed types',
+      (tester) async {
+    final channel = NBNavigationMethodChannelsFactory.nbNavigationChannel;
+    for (final changed in <Map<String, Object?>>[
+      {'origin': <Object>[]},
+      {
+        'destination': [1]
+      },
+      {
+        'origin': [true, 0]
+      },
+      {
+        'waypoints': ['invalid']
+      },
+      {
+        'waypoints': [
+          [1]
+        ]
+      },
+      {'waypoints': 'invalid'},
+      {'geometry': 'unknown'},
+      {'geometry': true},
+      {'truckAxleCount': true},
+      {'truckAxleCount': 6.5},
+      {'honorRestrictions': 1},
+      {
+        'emissionClasses': ['euro6', true]
+      },
+    ]) {
+      final result = await channel.invokeMapMethod<String, dynamic>(
+          'route/fetchRoute',
+          jsonEncode({
+            'origin': [-120.2, 38.5],
+            'destination': [-120.95, 40.7],
+            ...changed,
+          }));
+      expect(result?['errorCode'], -1004);
+      expect((result?['errorDetails'] as Map?)?['code'], 'INVALID_ARGUMENT');
+    }
+  }, skip: !Platform.isIOS);
+
+  testWidgets(
+      'iOS cached root and step polylines fail safely in every launch path',
+      (tester) async {
+    for (final invalidRoot in [true, false]) {
+      final route = DirectionsRoute.fromJson({
+        'routeOptions': {
+          'origin': [-120.2, 38.5],
+          'destination': [-120.95, 40.7],
+          'geometry': 'polyline',
+          'option': 'fast',
+        },
+        'geometry': invalidRoot ? '_' : '_p~iF~ps|U_ulLnnqC',
+        'legs': [
+          {
+            'steps': [
+              {'geometry': '_'}
+            ]
+          },
+        ],
+      });
+      final config = NavigationLauncherConfig(route: route, routes: [route]);
+      for (final launch in <Future<void> Function()>[
+        () => NBNavigation.startNavigation(config),
+        () => NBNavigation.startPreviewNavigation(route),
+      ]) {
+        await expectLater(
+            launch(),
+            throwsA(isA<PlatformException>().having(
+              (e) => e.code,
+              'code',
+              'INVALID_ARGUMENT',
+            )));
+      }
+      final errors = <Object>[];
+      await tester.pumpWidget(MaterialApp(
+          home: NBNavigationView(
+        navigationOptions: config,
+        onNavigationError: errors.add,
+      )));
+      for (var i = 0; i < 40 && errors.isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(errors, hasLength(1));
+      expect(
+          errors.single,
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            'INVALID_ARGUMENT',
+          ));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  }, skip: !Platform.isIOS);
 
   testWidgets('native route selection rejects malformed geometry safely',
       (tester) async {
@@ -59,13 +157,35 @@ void main() {
     final original = await offline.getConfiguration();
     try {
       for (final mode in NavigationRouteMode.values) {
-        await offline.configure(
-            routeMode: mode,
-            networkPolicy: OfflineDownloadNetworkPolicy.anyNetwork);
-        final configuration = await offline.getConfiguration();
-        expect(configuration.routeMode, mode);
-        expect(configuration.networkPolicy,
-            OfflineDownloadNetworkPolicy.anyNetwork);
+        for (final policy in OfflineDownloadNetworkPolicy.values) {
+          final before = await offline.getConfiguration();
+          if (Platform.isIOS &&
+              policy == OfflineDownloadNetworkPolicy.unmetered) {
+            await expectLater(
+                offline.configure(routeMode: mode, networkPolicy: policy),
+                throwsA(isA<PlatformException>().having(
+                    (e) => e.code, 'code', 'UNSUPPORTED_NETWORK_POLICY')));
+            final after = await offline.getConfiguration();
+            expect(after.routeMode, before.routeMode);
+            expect(after.networkPolicy, before.networkPolicy);
+          } else {
+            await offline.configure(routeMode: mode, networkPolicy: policy);
+            final configuration = await offline.getConfiguration();
+            expect(configuration.routeMode, mode);
+            expect(configuration.networkPolicy, policy);
+          }
+        }
+      }
+      for (final args in [
+        <String, String>{},
+        {'routeMode': 'SMART', 'networkPolicy': 'wifiOnly'},
+        {'routeMode': 'smart', 'networkPolicy': 'unknown'}
+      ]) {
+        await expectLater(
+            const MethodChannel('nb_navigation_flutter/offline')
+                .invokeMethod<void>('configure', args),
+            throwsA(isA<PlatformException>()
+                .having((e) => e.code, 'code', 'INVALID_ARGUMENT')));
       }
       await offline.configure(
           networkPolicy: OfflineDownloadNetworkPolicy.wifiOnly);
@@ -82,7 +202,8 @@ void main() {
         destination: const LatLng(35.2300, -80.8400),
       )).timeout(const Duration(seconds: 10));
       expect(response.directionsRoutes, isEmpty);
-      expect(response.errorDetails?['code'], isA<String>());
+      expect(response.errorCode, -1001);
+      expect(response.errorDetails?['code'], 'ENGINE_NOT_INITIALIZED');
       await offline.endDownloadPage('expired-page');
       await expectLater(
           const MethodChannel('nb_navigation_flutter/offline')
@@ -100,6 +221,12 @@ void main() {
     final guarded = <String, Future<void> Function()>{
       'syncRegions': () => offline.syncRegions(),
       'syncRegions.force': () => offline.syncRegions(force: true),
+      'listCountries': () async {
+        await offline.listCountries();
+      },
+      'fetchRegionsForCountries': () async {
+        await offline.fetchRegionsForCountries(['bel']);
+      },
       'fetchRegions': () async {
         await offline.fetchRegions();
       },
@@ -199,4 +326,151 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('initialized native ID guards and partial failure contract',
+      (tester) async {
+    const key = String.fromEnvironment('ACCESS_KEY');
+    final offline = NBNavigation.offline;
+    const channel = MethodChannel('nb_navigation_flutter/offline');
+    await NBNavigation.initNextBillionWithTileServer(
+        accessKey: key, server: WellKnownTileServer.nbTomtom);
+    await offline.initialize();
+    try {
+      for (final id in [true, 5.5, 0, -1, 0x80000000, '5', double.nan]) {
+        await expectLater(
+            channel.invokeMethod<dynamic>(
+                'getRegionBoundary', {'regionId': id, 'fetchIfMissing': false}),
+            throwsA(isA<PlatformException>()
+                .having((e) => e.code, 'code', 'INVALID_ARGUMENT')));
+      }
+      for (final id in [1, 5.0, 0x7fffffff]) {
+        try {
+          await channel.invokeMethod<dynamic>(
+              'getRegionBoundary', {'regionId': id, 'fetchIfMissing': false});
+        } on PlatformException catch (error) {
+          // Unknown catalog IDs can be rejected later by the SDK; the bridge's
+          // numeric validation must accept these integral, in-range numbers.
+          expect(error.message, isNot(contains('regionId must be')));
+        }
+      }
+      // This catalog-external ID cannot affect any installed user's region.
+      // iOS exposes child failures; Android's combined failure stays unknown.
+      await expectLater(
+          offline.pauseRegion(0x7fffffff).timeout(const Duration(seconds: 10)),
+          throwsA(isA<OfflineRegionOperationException>()
+              .having((e) => e.operation, 'operation', 'pauseRegion')));
+    } finally {
+      await offline.shutdown();
+    }
+  }, skip: const String.fromEnvironment('ACCESS_KEY').isEmpty);
+
+  testWidgets(
+      'published countries, scoped catalogs and explicit data source work on device',
+      (tester) async {
+    final offline = NBNavigation.offline;
+    const channel = MethodChannel('nb_navigation_flutter/offline');
+    for (final invalid in <Map<String, Object>>[
+      {'latestUrl': true},
+      {'latestUrl': '/relative'},
+      {'dataRootUrl': 'https://example.test/release'},
+      {
+        'latestUrl': 'https://example.test/latest.json',
+        'ambientVersion': '1.0.1'
+      },
+    ]) {
+      await expectLater(
+          channel.invokeMethod<void>('initialize', invalid),
+          throwsA(isA<PlatformException>()
+              .having((error) => error.code, 'code', 'INVALID_ARGUMENT')));
+    }
+    await offline.initialize(
+        configuration: OfflineDataConfiguration.latest(
+            'https://nb-oregon-cdn.nextbillion.io/navigation/latest.json'));
+    try {
+      for (final invalid in <Object>[
+        [],
+        [true],
+        ['bel', ''],
+        'bel'
+      ]) {
+        await expectLater(
+            channel.invokeMethod<void>('syncRegions', {'countries': invalid}),
+            throwsA(isA<PlatformException>()
+                .having((error) => error.code, 'code', 'INVALID_ARGUMENT')));
+      }
+      final installedBefore = await offline.listInstalledMapRegions();
+      final catalog =
+          await offline.listCountries().timeout(const Duration(seconds: 60));
+      expect(catalog.countries, isNotEmpty);
+      final country = catalog.countries.firstWhere(
+          (country) => country.code == 'bel',
+          orElse: () => catalog.countries.first);
+      await offline.syncRegions(
+          countries: [country.code]).timeout(const Duration(seconds: 90));
+      final regions = await offline.fetchRegionsForCountries(
+          [country.code]).timeout(const Duration(seconds: 60));
+      expect(regions.regions.where((region) => region.hasRouting), isNotEmpty);
+      final installedAfter = await offline.listInstalledMapRegions();
+      expect(installedAfter.map((region) => region.regionId).toSet(),
+          containsAll(installedBefore.map((region) => region.regionId)));
+      debugPrint(
+          'NB_DEVICE_CHECK published countries=${catalog.countries.length}; selected=${country.code}; regions=${regions.regions.length}; routingError=${regions.routingError}; mapError=${regions.mapError}');
+    } finally {
+      await offline.shutdown();
+    }
+  }, skip: const String.fromEnvironment('ACCESS_KEY').isEmpty);
+
+  testWidgets(
+      'new truck options survive a real route request and cached route decoding',
+      (tester) async {
+    final offline = NBNavigation.offline;
+    final original = await offline.getConfiguration();
+    try {
+      await offline.configure(routeMode: NavigationRouteMode.onlineOnly);
+      final response = await NBNavigation.fetchRoute(RouteRequestParams(
+        origin: const LatLng(35.2271, -80.8431),
+        destination: const LatLng(35.2300, -80.8400),
+        mode: ValidModes.truck,
+        option: SupportedOption.flexible,
+        geometry: SupportedGeometry.polyline6,
+        truckSize: [180, 200, 450],
+        truckWeight: 3500,
+        truckAxleCount: 2,
+        emissionClasses: [
+          SupportedEmissionClass.euro5,
+          SupportedEmissionClass.euro6
+        ],
+        honorRestrictions: false,
+        hazmatType: [SupportedHazmatType.gas, SupportedHazmatType.toxic],
+        roadInfo: [
+          SupportedRoadInfo.maxSpeed,
+          SupportedRoadInfo.tollDistance,
+          SupportedRoadInfo.tollCost,
+          SupportedRoadInfo.tollInfo
+        ],
+      )).timeout(const Duration(seconds: 60));
+      expect(response.directionsRoutes, isNotEmpty,
+          reason: '${response.errorCode}: ${response.message}');
+      final restored =
+          DirectionsRoute.fromJson(response.directionsRoutes.first.toJson());
+      expect(restored.routeOptions!.truckAxleCount, 2);
+      expect(restored.routeOptions!.emissionClasses,
+          [SupportedEmissionClass.euro5, SupportedEmissionClass.euro6]);
+      expect(restored.routeOptions!.honorRestrictions, isFalse);
+      expect(restored.routeOptions!.hazmatType!.toSet(),
+          {SupportedHazmatType.gas, SupportedHazmatType.toxic});
+      expect(
+          restored.routeOptions!.roadInfo,
+          containsAll([
+            SupportedRoadInfo.tollDistance,
+            SupportedRoadInfo.tollCost,
+            SupportedRoadInfo.tollInfo
+          ]));
+      debugPrint(
+          'NB_DEVICE_CHECK real truck request and cached new options passed');
+    } finally {
+      await offline.configure(
+          routeMode: original.routeMode, networkPolicy: original.networkPolicy);
+    }
+  }, skip: const String.fromEnvironment('ACCESS_KEY').isEmpty);
 }

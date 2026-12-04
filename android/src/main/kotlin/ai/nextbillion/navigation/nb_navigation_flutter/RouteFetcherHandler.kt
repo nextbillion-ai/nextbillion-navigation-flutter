@@ -17,7 +17,6 @@ import ai.nextbillion.navigation.ui.route.DefaultWayPointStyle
 import ai.nextbillion.navigation.ui.view.DurationSymbol
 import android.app.Activity
 import android.graphics.Bitmap
-import android.text.TextUtils
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
@@ -29,6 +28,7 @@ import java.io.ByteArrayOutputStream
  * @Date 2023/3/7
  **/
 class RouteFetcherHandler(methodChannel: MethodChannel?) : MethodChannelHandler() {
+    @Volatile private var closed = false
     init {
         this.methodChannel = methodChannel
     }
@@ -38,6 +38,7 @@ class RouteFetcherHandler(methodChannel: MethodChannel?) : MethodChannelHandler(
         result: MethodChannel.Result?,
     ) {
         super.handleMethodCallResult(activity, call, result)
+        if (closed) return
         if (call == null || result == null) return
         if (call.method == MethodID.NAVIGATION_FETCH_ROUTE) {
             fetchRoute(call, result)
@@ -151,36 +152,70 @@ class RouteFetcherHandler(methodChannel: MethodChannel?) : MethodChannelHandler(
         val replied = AtomicBoolean(false)
         val main = Handler(Looper.getMainLooper())
         fun complete(value: Any) {
-            main.post { if (replied.compareAndSet(false, true)) result.success(value) }
+            main.post { if (!closed && replied.compareAndSet(false, true)) result.success(value) }
         }
         try {
             val data = call.arguments as? String
             require(!data.isNullOrEmpty()) { "Route parameters must be JSON" }
-            val params = RouteRequestParams.fromJson(data)
-            val builder = params.toBuilder()
-            if (TextUtils.equals(params.option(), "fast")) builder.option(null)
-            val json = JSONObject(data)
-            if (json.has("roadInfo")) {
-                val roads = json.getJSONArray("roadInfo")
-                builder.roadInfo((0 until roads.length()).map { roads.getString(it) })
-            }
-            NBNavigation.fetchRoute(builder.build(), object : NBNavigation.SourceAwareRoutingCallback {
+            NBNavigation.fetchRoute(prepareRouteRequest(data), object : NBNavigation.SourceAwareRoutingCallback {
                 override fun onRoutingReady(routes: MutableList<DirectionsRoute>, source: RouteSource) {
-                    complete(mapOf("routeResult" to routes.map { it.toJson() },
+                    if (routes.isEmpty()) {
+                        complete(mapOf("message" to "No routes returned", "errorCode" to -1,
+                            "errorDetails" to mapOf("code" to "NO_ROUTES")))
+                        return
+                    }
+                    complete(mapOf("routeResult" to routes.map { Convert.routeToJson(it) },
                         "routeSource" to if (source == RouteSource.Offline) "offline" else "online"))
                 }
                 override fun onRoutingError(error: Throwable) {
-                    val native = NBNavigation.toNavigationError(error)
-                    complete(mapOf("message" to native.message, "errorCode" to -1,
-                        "errorDetails" to mapOf("code" to native.code.name,
-                            "recoverable" to native.recoverable, "causeCode" to native.causeCode)))
+                    complete(RouteBridgeError.response(error))
                 }
             })
         } catch (error: Exception) {
-            val native = NBNavigation.toNavigationError(error)
-            complete(mapOf("message" to native.message, "errorCode" to -1,
-                "errorDetails" to mapOf("code" to native.code.name,
-                    "recoverable" to native.recoverable, "causeCode" to native.causeCode)))
+            complete(RouteBridgeError.response(error))
+        }
+    }
+
+    override fun deInit() {
+        closed = true
+        activity = null
+        methodChannel = null
+    }
+
+    companion object {
+        internal fun prepareRouteRequest(data: String): RouteRequestParams {
+            try {
+                require(data.isNotBlank()) { "Route parameters must be JSON" }
+                val json = JSONObject(data)
+                if (json.has("truckAxleCount") && !json.isNull("truckAxleCount")) {
+                    val count = json.get("truckAxleCount")
+                    require(count is Number && count.toDouble().isFinite() &&
+                        count.toDouble() == count.toInt().toDouble()) { "truckAxleCount must be a 32-bit integer" }
+                }
+                if (json.has("honorRestrictions") && !json.isNull("honorRestrictions")) {
+                    require(json.get("honorRestrictions") is Boolean) { "honorRestrictions must be a boolean" }
+                }
+                if (json.has("emissionClasses") && !json.isNull("emissionClasses")) {
+                    val classes = json.getJSONArray("emissionClasses")
+                    require((0 until classes.length()).all { classes.get(it) is String }) {
+                        "emissionClasses entries must be strings"
+                    }
+                }
+                val params = RouteRequestParams.fromJson(data)
+                val builder = params.toBuilder()
+                if (params.option() == "fast" || params.option() == "none") builder.option(null)
+                if (json.has("roadInfo") && !json.isNull("roadInfo")) {
+                    val roads = json.getJSONArray("roadInfo")
+                    builder.roadInfo((0 until roads.length()).map {
+                        val value = roads.get(it)
+                        require(value is String) { "roadInfo entries must be strings" }
+                        value
+                    })
+                }
+                return builder.build()
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Invalid route parameters", error)
+            }
         }
     }
 }

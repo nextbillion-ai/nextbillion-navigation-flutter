@@ -32,6 +32,11 @@ Podfile.lock
 Cartfile.resolved
 build
 
+# Local test reports and results
+/outputs/
+/PR70_REVIEW_AND_REGRESSION_2026-11-06.md
+*.xcresult/
+
 # Android NDK build artifacts
 .cxx/
 **/.cxx/

@@ -10,6 +10,7 @@ class NavigationViewController {
   late OnRerouteFromLocationCallback? onRerouteFromLocationCallback;
   late OnRerouteAlongCallback? onRerouteAlongCallback;
   late OnRerouteFailureCallback? onRerouteFailureCallback;
+  ValueChanged<Object>? onNavigationError;
 
   NavigationViewController({
     required NBNavigationViewPlatform navViewPlatform,
@@ -19,10 +20,24 @@ class NavigationViewController {
     this.onRerouteFromLocationCallback,
     this.onRerouteAlongCallback,
     this.onRerouteFailureCallback,
+    this.onNavigationError,
   }) : _navViewPlatform = navViewPlatform {
     _navProgressSubscription =
         _navViewPlatform.navProgressListener?.listen((navProgress) {
       onProgressChange?.call(navProgress);
+    }, onError: (Object error, StackTrace stack) {
+      if (_disposal != null) return;
+      final callback = onNavigationError;
+      if (callback != null) {
+        callback(error);
+      } else {
+        FlutterError.reportError(FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'nb_navigation_flutter',
+          context: ErrorDescription('while receiving native navigation events'),
+        ));
+      }
     });
     if (onNavigationCancelling != null) {
       _navViewPlatform

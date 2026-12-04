@@ -21,8 +21,7 @@ class OfflineNavigation {
   OfflineNavigation.withChannels(this._methods, this._events);
 
   /// Sets process-wide policy for subsequent route requests and reroutes.
-  /// SDK-managed timeouts/retries are retained. Existing downloads are not
-  /// automatically paused when the network policy changes.
+  /// SDK-managed timeouts/retries and enforcement of active downloads are retained.
   Future<void> configure({
     NavigationRouteMode routeMode = NavigationRouteMode.onlineOnly,
     OfflineDownloadNetworkPolicy networkPolicy =
@@ -40,18 +39,31 @@ class OfflineNavigation {
   /// Idempotent native initialization using SDK-owned data directories.
   /// Run asynchronously after normal map/account setup; map creation need not
   /// wait for offline setup or download readiness.
-  Future<void> initialize() => _methods.invokeMethod<void>('initialize');
+  /// The configuration is selected on native initialization. Shut down before
+  /// changing it. Latest-release adoption and offline fallback follow the SDK.
+  Future<void> initialize({OfflineDataConfiguration? configuration}) =>
+      _methods.invokeMethod<void>('initialize', configuration?.toMap());
+
+  /// Countries advertised by the native data source, including optional sizes.
+  Future<OfflineCountryCatalog> listCountries({bool force = false}) async =>
+      OfflineCountryCatalog.fromMap(_offlineMap(await _methods
+          .invokeMethod<dynamic>('listCountries', {'force': force})));
 
   Future<bool> isMapDownloadSupported() async =>
       await _methods.invokeMethod<bool>('isMapDownloadSupported') ?? false;
 
   /// Refreshes routing and map catalogs using the native cache TTL, or forces
   /// refresh. Network connectivity is needed when the catalog is not cached.
-  Future<void> syncRegions({bool force = false}) =>
-      _methods.invokeMethod<void>('syncRegions', {'force': force});
+  /// Omit [countries] for the SDK's whole-catalog behavior. A supplied list must
+  /// contain at least one published country name or code.
+  Future<void> syncRegions({bool force = false, List<String>? countries}) =>
+      _methods.invokeMethod<void>('syncRegions', {
+        'force': force,
+        if (countries != null) 'countries': _countries(countries),
+      });
 
   /// Reads the routing catalog and queries the map catalog. Use full English
-  /// country names from the native catalog, not ISO codes or localized names.
+  /// country names or codes returned by [listCountries].
   /// Call [syncRegions] before the first catalog read. This is not a local-only
   /// query; while offline use installed map records and native progress.
   Future<OfflineNavigationRegions> fetchRegions(
@@ -61,6 +73,20 @@ class OfflineNavigation {
     }
     return OfflineNavigationRegions.fromMap(_offlineMap(await _methods
         .invokeMethod<dynamic>('fetchRegions', {'country': country.trim()})));
+  }
+
+  Future<OfflineNavigationRegions> fetchRegionsForCountries(
+          List<String> countries) async =>
+      OfflineNavigationRegions.fromMap(_offlineMap(await _methods
+          .invokeMethod<dynamic>(
+              'fetchRegions', {'countries': _countries(countries)})));
+
+  List<String> _countries(List<String> values) {
+    if (values.isEmpty || values.any((value) => value.trim().isEmpty)) {
+      throw ArgumentError(
+          'countries must contain nonblank country names or codes');
+    }
+    return values.map((value) => value.trim()).toSet().toList();
   }
 
   Future<List<OfflineInstalledMapRegion>> listInstalledMapRegions() async =>
@@ -84,16 +110,36 @@ class OfflineNavigation {
   Future<OfflineRegionOperation> cancelRegion(int regionId) =>
       _manage('cancelRegion', regionId);
 
-  /// Deletes routing and map data. Inspect both child results: deletion is not
-  /// transactional and a failure can leave one subsystem's data installed.
+  /// Deletes routing and map data. All management methods throw
+  /// [OfflineRegionOperationException] on a partial/combined SDK failure.
+  /// Inspect its outcome and observations before retrying: deletion is not
+  /// transactional and may leave one subsystem's data installed.
   Future<OfflineRegionOperation> deleteRegion(int regionId) =>
       _manage('deleteRegion', regionId);
 
   Future<OfflineRegionOperation> _manage(String method, int regionId) async {
     _validateRegionId(regionId);
     try {
-      return OfflineRegionOperation.fromMap(_offlineMap(await _methods
-          .invokeMethod<dynamic>(method, {'regionId': regionId})));
+      final value = _offlineMap(
+          await _methods.invokeMethod<dynamic>(method, {'regionId': regionId}));
+      final outcome = OfflineRegionOperation.fromMap(value);
+      if (outcome.hasError) {
+        throw PlatformException(
+            code: 'OFFLINE_OPERATION_FAILED',
+            message: (outcome.routing.hasError
+                    ? outcome.routing.message
+                    : null) ??
+                (outcome.mapTiles.hasError ? outcome.mapTiles.message : null) ??
+                'Offline operation failed',
+            details: {
+              'partialOperation': {
+                ...value,
+                'operation': method,
+                'mayHaveSideEffects': true
+              }
+            });
+      }
+      return outcome;
     } on PlatformException catch (error) {
       final details = error.details;
       if (details is Map && details['partialOperation'] is Map) {
@@ -156,6 +202,10 @@ class OfflineNavigation {
   Future<void> endDownloadPage(String pageId) =>
       _methods.invokeMethod<void>('endDownloadPage', {'pageId': pageId});
 
+  /// Refreshes the native map engine's registered resources. This does not
+  /// create a map or establish that a style bundle is cached. Read
+  /// [getPreviewStatus] after loading the application's map style; a fresh
+  /// download-only session can legitimately report resources not ready.
   Future<void> refreshMapResources() =>
       _methods.invokeMethod<void>('refreshMapResources');
 

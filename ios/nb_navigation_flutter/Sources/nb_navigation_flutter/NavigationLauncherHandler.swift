@@ -56,11 +56,10 @@ class NavigationLauncherHandler: MethodChannelHandler {
             }
             
             let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes,index: routeIndex ?? 0)
-            guard var viewController = UIApplication.shared.keyWindow?.rootViewController else {
+            guard let viewController = navigationPresenter() else {
                 result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No navigation presenter available", details: nil))
                 return
             }
-            while let presented = viewController.presentedViewController { viewController = presented }
             
             let navigationViewController = NavigationViewController(for: routes, routeIndex: routeIndex, navigationOptions: navigationOptions)
             navigationViewController.delegate = self
@@ -74,11 +73,6 @@ class NavigationLauncherHandler: MethodChannelHandler {
             break
             
         case MethodID.NAVIGATION_PREVIEW_NAVIGATION:
-            guard var viewController = UIApplication.shared.keyWindow?.rootViewController else {
-                result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No preview presenter available", details: nil))
-                return
-            }
-            while let presented = viewController.presentedViewController { viewController = presented }
             guard let args = call.arguments as? [String : Any] else {
                 result(FlutterError(code: "INVALID_ARGUMENT", message: "Missing preview configuration", details: nil))
                 return
@@ -86,6 +80,10 @@ class NavigationLauncherHandler: MethodChannelHandler {
 
             guard let route = Convert.convertDirectionsRoute(arguments: args) else {
                 result(FlutterError(code: "INVALID_ARGUMENT", message: "No valid preview route", details: nil))
+                return
+            }
+            guard let viewController = navigationPresenter() else {
+                result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No preview presenter available", details: nil))
                 return
             }
 
@@ -112,8 +110,14 @@ class NavigationLauncherHandler: MethodChannelHandler {
             break
         }
     }
-    
-
+    /// Resolve the controller attached to this Flutter engine, including its scene.
+    private func navigationPresenter() -> UIViewController? {
+        guard let controller = MethodChannelManager.shared.viewControllerProvider?(),
+              controller.viewIfLoaded?.window != nil else { return nil }
+        var presenter: UIViewController = controller.navigationController ?? controller
+        while let presented = presenter.presentedViewController { presenter = presented }
+        return presenter
+    }
 }
 
 /// A modal root cannot be popped. Give it a close action owned by its container.

@@ -3,12 +3,15 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
+import 'offline_diagnostics.dart';
 import 'offline_download_manager.dart';
+import 'offline_test_store.dart';
 
 /// Mounts the map immediately; offline initialization/downloads run separately.
 class OfflineNavigationExample extends StatefulWidget {
   static const title = 'Offline Navigation';
-  const OfflineNavigationExample({super.key});
+  const OfflineNavigationExample({super.key, this.store});
+  final OfflineTestStore? store;
 
   @override
   State<OfflineNavigationExample> createState() =>
@@ -58,7 +61,9 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
       if (!mounted) return;
       await _configure();
       if (!mounted) return;
-      await _offline.initialize();
+      await _offline.initialize(
+          configuration:
+              await (widget.store ?? OfflineTestStore()).dataConfiguration());
       if (!mounted) return;
       await _offline.refreshMapResources();
       if (!mounted) return;
@@ -124,8 +129,9 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
       _loading = true;
     });
     try {
-      await _offline.syncRegions();
-      final catalog = await _offline.fetchRegions(country: _country.text);
+      final country = _country.text.trim();
+      await _offline.syncRegions(countries: [country]);
+      final catalog = await _offline.fetchRegions(country: country);
       if (!mounted) return;
       setState(() {
         _catalog = catalog;
@@ -160,7 +166,7 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
         _ => throw ArgumentError(action),
       };
       _show(
-          'Region $id — routing: ${result.routing.state}, maps: ${result.mapTiles.state}'
+          'Region $id — routing: ${result.routing.state.name}, maps: ${result.mapTiles.state.name}'
           '${result.hasError ? '\n${result.routing.message ?? result.mapTiles.message ?? "Inspect subtask errors."}' : ""}');
       if (!mounted) return;
       await _refreshInstalled();
@@ -539,6 +545,12 @@ class _OfflineEmbeddedNavigation extends StatelessWidget {
         appBar: AppBar(title: const Text('Offline navigation')),
         body: NBNavigationView(
           navigationOptions: options,
+          onNavigationError: (error) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(redactOfflineText(error.toString()))));
+            }
+          },
           onNavigationCancelling: () {
             if (context.mounted) Navigator.of(context).pop();
           },

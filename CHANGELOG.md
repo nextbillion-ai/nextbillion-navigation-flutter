@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.1.0-dev.1]
+
+### Changed
+
+- Pin iOS Navigation to 4.2.0 through the official Swift package, and Android Navigation to 3.2.0 from Maven Central.
+- Use Maps Flutter 4.0.0 from pub.dev and align both plugins on iOS Maps 2.4.0 and Android Maps 3.4.0. Remove Android snapshot repository configuration.
+- Keep native ownership of offline data discovery, cached release selection, migration and download controls.
+
+### Added
+
+- Add `OfflineDataConfiguration.latest` / `.fixed`, published `listCountries`, country-scoped sync, `fetchRegionsForCountries`, and region catalog metadata. Reject malformed data sources and empty country selections before starting native operations.
+- Add axle count, emission classes, restriction policy, nine additional hazardous cargo classes and toll road-info selections. Preserve request options through native responses, caching and navigation relaunch.
+- Expose typed route restriction violations and retain restriction details on native request errors. Serialize toll and restriction data for iOS fused reroutes without original response JSON.
+- Add a published-country selector to the example download manager and sync only its selected country.
+- Add an Offline Route Lab with editable request JSON, presets, credential-free persistent route caches, native result inspection and report export. Add example data-source configuration and guarded physical-device regression runners.
+- Add navigation memory sampling and weak object lifecycle diagnostics to the example.
+
+### Fixed
+
+- Migrate the iOS example to the UIScene lifecycle, register plugins and channels after implicit engine initialization, and present native navigation from the Flutter engine's own view controller.
+- Split iOS multi-value hazardous cargo descriptions using the SDK's current delimiter and retain full language/script/region identifiers.
+- Adapt Android's structured `NavigationRouteException`, preserving HTTP status, message and restriction details.
+- Keep unknown route-option fields with their owning options object; clearing road information or replacing options no longer restores old metadata from the parent route.
+- Prefer the failed subsystem's message when a combined download returns a non-error routing acknowledgement and a map failure.
+- Reject nonfinite durations before native formatting and symbol rendering, preventing a Foundation exception on iOS.
+- Deliver iOS embedded navigation readiness callbacks and fetch Android boundary metadata when the native missing-detail error precedes its fetch fallback.
+- Dispose example data-source editor controllers after their dialog route is released and prevent duplicate saves.
+
 ## [4.0.0] - 2026-11-06
 
 ### Breaking Changes
@@ -9,6 +37,8 @@ All notable changes to this project will be documented in this file.
 - Require Flutter 3.41+, iOS 13+, and Kotlin 2.2.20+ for Android.
 - Remove CocoaPods iOS integration, the plugin podspec, and the example's Pods configuration references. Version 4.0.0 and later support Swift Package Manager exclusively for this plugin's native dependencies.
 - Replace `MapController.setStyleString` with `setStyleType(NBMapStyleType)`. Use `NBMap.styleString` for custom styles.
+- `startNavigation` and `startPreviewNavigation` now propagate `PlatformException`; await them inside `try/catch` to handle native launch failures.
+- Missing/invalid intersection `in`/`out` indices serialize as `-1`. Check the index before accessing `bearings`; invalid bearings are removed with corresponding entry/index remapping.
 
 ### Added
 
@@ -31,9 +61,26 @@ All notable changes to this project will be documented in this file.
 - Release embedded lifecycle observers, channels, subscriptions, and services on disposal; wait for progress-stream cancellation before native teardown.
 - Preserve native route fields and guidance across Dart/native round trips, including iOS fused reroutes without original JSON, lane banners, sign images, fractional bearings, intersection indices, and road/exit/roundabout metadata.
 - Validate malformed route-selection coordinates and skip empty or incomplete route geometry to prevent native crashes.
+- Normalize offline management acknowledgements with `OfflineOperationState` and preserve `nativeState`. Both platforms throw `OfflineRegionOperationException` for partial/combined failures, exposing per-kind `outcome` where available and independent diagnostic observations. Missing children remain unknown.
+- Preserve HTTP route failure status/message, use common negative bridge codes for offline failures, and report empty route lists as `NO_ROUTES` on both platforms.
+- Keep unknown route fields attached to their original leg/step when applications replace or reorder route steps; ignore null lane directions and invalid bearings safely.
+- Treat the native unset truck-weight sentinel (`0`) as absent when importing route options, preventing successful truck routes from triggering a Dart assertion.
+- Reject malformed iOS waypoint types, coordinate lengths, geometry formats, and cached root/step polylines before entering SDK code that could trap. Full-screen, preview, and embedded launch paths report invalid routes safely.
+- Add `NBNavigationView.onNavigationError` to handle native initialization and progress-stream errors without an unhandled stream exception.
+- Preserve `fast`/`flexible` routing options across native responses, cached routes, and relaunches; translate each SDK's fast-provider sentinel in both directions and accept the legacy iOS `none` alias.
+- Accept absent or null Android `roadInfo` while rejecting non-array values and non-string entries.
+- Keep unknown banner, component, intersection, lane, and voice fields with their owning objects when lists are reordered or replaced. Expose sign-component `label`, synchronize `ref`/`reference` aliases, and preserve explicit clearing of modeled fields.
+- Handle download-page disposal before Activity creation, finish Android failure diagnostics as soon as both probes complete, and include incomplete installed map packages in update availability.
 - Prevent duplicate route-click listeners after style reloads and ignore delayed route-selection results after disposal.
 - Fix embedded reroute failure/location callbacks and complete iOS navigation launch results.
 - Fix iOS 4.1.4 missing boundary-detail loading while keeping local-only boundary reads offline.
+
+### Known Limitations
+
+- The pinned Navigation SDKs (iOS 4.1.4 / Android 3.1.2) predate the native offline truck/hazmat fixes: offline hazardous-material restrictions and updated truck defaults are not guaranteed, and `honor_restrictions` is unavailable. Do not rely on this release for offline hazmat safety decisions. The Flutter hazmat enum retains the four values supported by these SDKs.
+- Native offline routing may ignore shortest-route preference and may not preserve language/units during recovery rerouting. These behaviors require native SDK fixes; passing a Flutter parameter does not establish that the offline engine honors it.
+- The pinned native offline engines reject `geometry: polyline` with `Invalid shape format` on both platforms. Use `polyline6` for offline-capable requests; both precisions remain supported by the Flutter/native route codec and online API.
+- `nb_maps_flutter` is intentionally pinned to `4.0.0-beta.1` for the required SPM/offline Maps integration. The Maps package itself requires Flutter 3.41+. This release therefore depends on a prerelease Maps package.
 - Make Android offline shutdown idempotent before engine registration, and expose bounded local-state observations after combined-operation failures without implying rollback.
 - Refresh offline map resources after initialization, discard stale example route requests, and add a close action for modal iOS previews.
 - Redact credentials in typed catalog errors and JSON diagnostics, and remove example logging of complete route request parameters.

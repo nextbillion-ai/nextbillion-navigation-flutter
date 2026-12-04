@@ -29,6 +29,7 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
     private val pending = mutableSetOf<Reply>()
     private var closed = false
     private var initialized = false
+    private var engineEpoch = 0L
     private var sink: EventChannel.EventSink? = null
     private var subscription: NBNavigation.OfflineProgressSubscription? = null
     private var hostLifecycle: Lifecycle? = null
@@ -45,6 +46,7 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (closed) { result.error("DETACHED", "Flutter engine detached", null); return }
         val reply = Reply(result)
         pending.add(reply)
         try {
@@ -90,24 +92,38 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                     Nextbillion.hasInstance() && RegionalOffline.isSupported())
                 "initialize" -> {
                     requireAccount()
-                    invoke<Void>(reply, { NBNavigation.initialize(it) }) {
+                    val config = dataConfiguration(call)
+                    invoke<Void>(reply, { callback ->
+                        if (config == null) NBNavigation.initialize(callback)
+                        else NBNavigation.initialize(config, callback)
+                    }) {
                         initialized = true
                         attachProgress()
                         null
                     }
                 }
+                "listCountries" -> {
+                    requireInitialized()
+                    val mode = if (call.argument<Boolean>("force") == true)
+                        RegionListSyncMode.FORCE else RegionListSyncMode.AUTO
+                    invoke<OfflineCountryCatalog>(reply,
+                        { NBNavigation.listOfflineCountries(mode, it) }) { countryCatalogMap(requireNotNull(it)) }
+                }
                 "syncRegions" -> {
                     requireInitialized()
                     val mode = if (call.argument<Boolean>("force") == true)
                         RegionListSyncMode.FORCE else RegionListSyncMode.AUTO
+                    val countries = countries(call)
                     invoke<OfflineRegionCatalogSyncResult>(reply,
-                        { NBNavigation.syncRegions(mode, it) }) { null }
+                        { NBNavigation.syncRegions(mode, countries, it) }) { null }
                 }
                 "fetchRegions" -> {
                     requireInitialized()
-                    val country = call.argument<String>("country")?.trim()
-                    require(!country.isNullOrEmpty()) { "country must not be blank" }
-                    NBNavigation.fetchRegionLists(country, object : NBNavigationTaskCallback<OfflineRegionListResult> {
+                    val selected = countries(call) ?: listOf(
+                        (call.argument<Any>("country") as? String)?.trim().also {
+                            require(!it.isNullOrEmpty()) { "country must not be blank" }
+                        }!!)
+                    NBNavigation.fetchRegionListsForCountries(selected, object : NBNavigationTaskCallback<OfflineRegionListResult> {
                         override fun onError(error: Throwable) = reply.error(error)
                         override fun onSuccess(value: OfflineRegionListResult?) {
                             if (value == null) { reply.failure("INVALID_RESPONSE", "Missing region list"); return }
@@ -188,8 +204,10 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                 }
                 "getRegionBoundary" -> {
                     requireInitialized()
+                    val id = regionId(call)
+                    val fetch = call.argument<Boolean>("fetchIfMissing") != false
                     invoke<OfflineRegionBoundary>(reply,
-                        { NBNavigation.getOfflineRegionBoundary(regionId(call), call.argument<Boolean>("fetchIfMissing") != false, it) }) {
+                        { readBoundary(id, fetch, it) }) {
                         requireNotNull(it).geoJson
                     }
                 }
@@ -213,6 +231,7 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                     reply.success(null)
                 }
                 "shutdown" -> {
+                    engineEpoch++
                     closePage(); pageId = null
                     detachProgress()
                     NBNavigation.shutdown(object : NBNavigationTaskCallback<Void> {
@@ -242,6 +261,45 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                 }
             }
             override fun onError(error: Throwable) = reply.error(error)
+        })
+    }
+
+    private fun readBoundary(id: Long, fetch: Boolean, callback: NBNavigationTaskCallback<OfflineRegionBoundary>) {
+        val epoch = engineEpoch
+        fun current(): Boolean {
+            if (closed || epoch != engineEpoch || !initialized) {
+                callback.onError(BridgeFailure(if (closed) "DETACHED" else "ENGINE_NOT_INITIALIZED",
+                    "Offline engine changed during boundary lookup"))
+                return false
+            }
+            return true
+        }
+        NBNavigation.getOfflineRegionBoundary(id, fetch, object : NBNavigationTaskCallback<OfflineRegionBoundary> {
+            override fun onSuccess(value: OfflineRegionBoundary?) = callback.onSuccess(value)
+            override fun onError(error: Throwable) {
+                // The native missing-detail exception can precede its facade's
+                // empty-string fetch fallback. Warm metadata using Navigation,
+                // matching iOS, and keep cache-only requests strictly offline.
+                if (!fetch || NBNavigation.toNavigationError(error).code.name != "OFFLINE_DATA_NOT_READY") {
+                    callback.onError(error)
+                    return
+                }
+                main.post {
+                    if (!current()) return@post
+                    try {
+                        NBNavigation.fetchRegionDetail(id, object : NBNavigationTaskCallback<OfflineRegionDetailSummary> {
+                            override fun onError(error: Throwable) = callback.onError(error)
+                            override fun onSuccess(value: OfflineRegionDetailSummary?) {
+                                main.post {
+                                    if (current()) try {
+                                        NBNavigation.getOfflineRegionBoundary(id, false, callback)
+                                    } catch (error: Exception) { callback.onError(error) }
+                                }
+                            }
+                        })
+                    } catch (error: Exception) { callback.onError(error) }
+                }
+            }
         })
     }
 
@@ -275,17 +333,21 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
         private var progressError: String? = null
         private var finished = false
         private val listener = OfflineProgressListener { rows ->
-            main.post { if (!finished) row = rows.firstOrNull { it.regionId == id } }
+            main.post { if (!finished) {
+                row = rows.firstOrNull { it.regionId == id }
+                probes.progressComplete()
+            } }
         }
-        private val deadline = Runnable { finish() }
+        private val probes = FailureProbeGate(main) { finish() }
 
         fun start() {
             failureChecks.add(this)
-            main.postDelayed(deadline, 1_500)
+            probes.start()
             try {
                 observer = NBNavigation.observeOfflineProgress(listener)
             } catch (failure: Exception) {
                 progressError = failure.message
+                probes.progressComplete()
             }
             try {
                 NBNavigation.listInstalledMapTileRegions(object : NBNavigationTaskCallback<List<OfflineInstalledRegion>> {
@@ -294,15 +356,17 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                             if (!finished) {
                                 installedRead = true
                                 installed = value?.firstOrNull { it.regionId.toLong() == id }
+                                probes.installedComplete()
                             }
                         }
                     }
                     override fun onError(error: Throwable) {
-                        main.post { if (!finished) installedError = error.message }
+                        main.post { if (!finished) { installedError = error.message; probes.installedComplete() } }
                     }
                 })
             } catch (failure: Exception) {
                 installedError = failure.message
+                probes.installedComplete()
             }
         }
 
@@ -326,7 +390,7 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
 
         fun close() {
             finished = true
-            main.removeCallbacks(deadline)
+            probes.close()
             observer?.cancel(); observer = null
             failureChecks.remove(this)
         }
@@ -334,6 +398,55 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
 
     private fun requireAccount() {
         if (!Nextbillion.hasInstance()) throw BridgeFailure("NOT_INITIALIZED", "Initialize the NextBillion account first")
+    }
+
+    internal fun countries(call: MethodCall): List<String>? {
+        if (!call.hasArgument("countries")) return null
+        val value = call.argument<Any>("countries")
+        require(value is List<*> && value.isNotEmpty()) { "countries must be a nonempty string list" }
+        return value.map {
+            require(it is String && it.isNotBlank()) { "countries must contain nonblank strings" }
+            it.trim()
+        }.distinct()
+    }
+
+    internal fun dataConfiguration(call: MethodCall): OfflineInitializeConfig? {
+        val keys = listOf("latestUrl", "dataRootUrl", "ambientVersion")
+        if (keys.none { call.hasArgument(it) }) return null
+        val values = keys.filter { call.hasArgument(it) }.associateWith { key ->
+            val value = call.argument<Any>(key)
+            require(value is String && value.isNotBlank()) { "$key must be a nonblank string" }
+            value.trim()
+        }
+        val latest = values["latestUrl"]
+        val root = values["dataRootUrl"]
+        val version = values["ambientVersion"]
+        require((latest != null && root == null && version == null) ||
+            (latest == null && root != null && version != null)) {
+            "Set latestUrl or dataRootUrl with ambientVersion"
+        }
+        for (url in listOfNotNull(latest, root)) {
+            val uri = runCatching { java.net.URI(url) }.getOrNull()
+            require(uri != null && uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank()) {
+                "Offline data URL must be an absolute HTTP(S) URL"
+            }
+        }
+        require(version == null || Regex("^[A-Za-z0-9][A-Za-z0-9._-]*$").matches(version)) {
+            "ambientVersion must be a version identifier"
+        }
+        return OfflineInitializeConfig(offline = OfflineInitializeConfig.Offline(
+            dataRootUrl = root, ambientVersion = version, latestUrl = latest))
+    }
+
+    internal fun countryCatalogMap(catalog: OfflineCountryCatalog): Map<String, Any?> {
+        fun dataInfo(info: OfflineCountryDataInfo) = mapOf(
+            "version" to info.version, "sizeBytes" to info.sizeBytes, "itemCount" to info.itemCount)
+        return mapOf("updated" to catalog.updated, "countries" to catalog.countries.map {
+            mapOf("code" to it.code, "iso2" to it.iso2, "iso3" to it.iso3, "name" to it.name,
+                "path" to it.path, "adminLevel" to it.adminLevel, "regionCount" to it.regionCount,
+                "routing" to it.nav?.let(::dataInfo), "maps" to it.maps?.let(::dataInfo),
+                "dataset" to it.dataset, "updated" to it.updated)
+        })
     }
 
     private fun requireInitialized() {
@@ -388,13 +501,14 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
 
     private inner class Reply(private val result: MethodChannel.Result) {
         private val done = AtomicBoolean(false)
-        private fun finish(block: () -> Unit) {
+        private fun finish(deliverAfterDetach: Boolean = false, block: () -> Unit) {
             main.post {
+                if (closed && !deliverAfterDetach) return@post
                 if (done.compareAndSet(false, true)) { pending.remove(this); block() }
             }
         }
         fun success(value: Any?) = finish { result.success(value) }
-        fun failure(code: String, message: String?, details: Any? = null) = finish { result.error(code, message, details) }
+        fun failure(code: String, message: String?, details: Any? = null) = finish(code == "DETACHED") { result.error(code, message, details) }
         fun notImplemented() = finish { result.notImplemented() }
         fun error(error: Throwable) {
             if (error is BridgeFailure) { failure(error.code, error.message); return }
@@ -414,7 +528,11 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
         }
         override val lifecycle: Lifecycle get() = registry
         init { registry.currentState = host.currentState; host.addObserver(observer) }
-        fun close() { host.removeObserver(observer); registry.currentState = Lifecycle.State.DESTROYED }
+        fun close() {
+            host.removeObserver(observer)
+            // An owner that never reached CREATED has no lifecycle to destroy.
+            if (registry.currentState != Lifecycle.State.INITIALIZED) registry.currentState = Lifecycle.State.DESTROYED
+        }
     }
 
     private fun child(state: String, errorCode: Int = 0, message: String? = null) =
@@ -437,12 +555,14 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
             val local = installed.firstOrNull { it.regionId.toLong() == row.regionId }
             mapOf("regionId" to row.regionId, "name" to row.displayName, "country" to row.country,
                 "adminL1" to row.adminL1, "adminL2" to row.adminL2, "adminL3" to row.adminL3,
+                "catalogName" to route?.name, "adminLevel" to route?.adminLevel,
+                "adminType" to route?.adminType, "source" to route?.source,
                 "hasRouting" to row.hasRoute, "hasMapTiles" to row.hasMap,
                 "routingSizeBytes" to row.routeSizeBytes, "mapSizeBytes" to row.mapSizeBytes,
                 "routingVersion" to route?.version, "mapVersion" to map?.version,
                 "routingInstalled" to (route?.isDownloaded ?: false), "routingPartial" to (route?.isPartial ?: false),
                 "routingUpdateAvailable" to (route?.updateAvailable ?: false),
-                "mapUpdateAvailable" to (local?.regionVersion != null && map?.version != null && local.regionVersion != map.version),
+                "mapUpdateAvailable" to (map != null && local != null && (local.regionVersion != map.version || !local.allTarsOk)),
                 "routingTilesDone" to route?.tilesDone, "routingTilesTotal" to route?.tilesTotal)
         },
         "routingError" to value.routeError, "mapError" to value.mapError,

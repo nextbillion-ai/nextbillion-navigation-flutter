@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'package:nb_navigation_flutter_example/offline_download_manager.dart';
+import 'package:nb_navigation_flutter_example/offline_test_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +19,7 @@ void main() {
   late bool catalogOffline;
   Completer<Map<String, dynamic>>? download;
   bool partialFailure = false;
+  late _MemoryStore store;
 
   Map<String, dynamic> operation(int id, String state) => {
         'regionId': id,
@@ -26,6 +28,7 @@ void main() {
       };
 
   setUp(() {
+    store = _MemoryStore();
     calls = [];
     catalogOffline = false;
     download = null;
@@ -46,6 +49,13 @@ void main() {
       calls.add(call);
       final args = call.arguments as Map?;
       switch (call.method) {
+        case 'listCountries':
+          return {
+            'countries': [
+              {'code': 'usa', 'name': 'United States', 'regionCount': 2},
+              {'code': 'bel', 'name': 'Belgium', 'regionCount': 1},
+            ]
+          };
         case 'getConfiguration':
           return {'routeMode': 'smart', 'networkPolicy': 'wifiOnly'};
         case 'isMapDownloadSupported':
@@ -124,8 +134,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-        MaterialApp(home: OfflineDownloadManager(offline: offline)));
+    await tester.pumpWidget(MaterialApp(
+        home: OfflineDownloadManager(offline: offline, store: store)));
     await tester.pumpAndSettle();
   }
 
@@ -164,6 +174,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  testWidgets('published country selection scopes sync and region reads',
+      (tester) async {
+    await mount(tester);
+    expect(calls.firstWhere((call) => call.method == 'syncRegions').arguments, {
+      'force': false,
+      'countries': ['United States']
+    });
+    final selector = find.byKey(const Key('download-published-country'));
+    await tester.ensureVisible(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Belgium (bel) — 1 regions').last);
+    await tester.pumpAndSettle();
+    expect(calls.lastWhere((call) => call.method == 'syncRegions').arguments, {
+      'force': false,
+      'countries': ['Belgium']
+    });
+    expect(calls.lastWhere((call) => call.method == 'fetchRegions').arguments,
+        {'country': 'Belgium'});
+  });
+
   testWidgets('restores local data when the online catalog is unavailable',
       (tester) async {
     catalogOffline = true;
@@ -201,6 +233,61 @@ void main() {
     download!.complete(operation(42, 'PARTIAL'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Pause · Test County'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('data source changes require shutdown and validate editor JSON',
+      (tester) async {
+    await mount(tester);
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    final source = find.widgetWithText(
+        OutlinedButton, 'Configure Data Source (Engine Stopped)');
+    expect(tester.widget<OutlinedButton>(source).onPressed, isNull);
+    final shutdown =
+        find.widgetWithText(OutlinedButton, 'Shut Down Offline Engine');
+    await tester.ensureVisible(shutdown);
+    await tester.pumpAndSettle();
+    await tester.tap(shutdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Shut Down'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(source, -250,
+        scrollable: find
+            .descendant(
+                of: find.byKey(const ValueKey('offline-diagnostics-list')),
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(source).onPressed, isNotNull);
+    await tester.tap(source);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    final editor = find.descendant(
+        of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await tester.enterText(
+        editor, '{"kind":"latest","latestUrl":"file:///invalid"}');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('absolute HTTP(S) URL'), findsOneWidget);
+    expect(store.value, isNull);
+    await tester.enterText(editor,
+        '{"kind":"latest","latestUrl":"https://example.test/latest.json"}');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(store.value!['kind'], 'latest');
+    final initialize = find.widgetWithText(OutlinedButton, 'Initialize Engine');
+    await tester.ensureVisible(initialize);
+    await tester.pumpAndSettle();
+    await tester.tap(initialize);
+    await tester.pumpAndSettle();
+    expect(calls.lastWhere((call) => call.method == 'initialize').arguments,
+        {'latestUrl': 'https://example.test/latest.json'});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -347,4 +434,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+}
+
+class _MemoryStore extends OfflineTestStore {
+  Map<String, dynamic>? value;
+  @override
+  Future<Map<String, dynamic>?> read(String name) async => value;
+  @override
+  Future<String> write(String name, Map<String, dynamic> json) async {
+    value = Map<String, dynamic>.from(json);
+    return 'app-private/offline-data-source.json';
+  }
 }

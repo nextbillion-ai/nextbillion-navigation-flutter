@@ -187,7 +187,9 @@ class _AcceptanceState extends State<_AcceptancePage> {
         final page = await call('beginDownloadPage', offline.beginDownloadPage);
         try {
           await call(
-              'syncRegions.force', () => offline.syncRegions(force: true));
+              'syncRegions.force',
+              () => offline
+                  .syncRegions(force: true, countries: ['United States']));
           final catalog = await call('fetchRegions', offline.fetchRegions);
           final installed = await call(
               'listInstalledMapRegions', offline.listInstalledMapRegions);
@@ -340,6 +342,35 @@ class _AcceptanceState extends State<_AcceptancePage> {
             () =>
                 offline.configure(routeMode: NavigationRouteMode.offlineOnly));
         await call('initialize.offline', offline.initialize);
+        final disconnectedPolicies = <Map<String, dynamic>>[];
+        for (final mode in NavigationRouteMode.values) {
+          await call('configure.disconnected.${mode.name}',
+              () => offline.configure(routeMode: mode));
+          final value = await call(
+              'fetchRoute.disconnected.${mode.name}',
+              () => NBNavigation.fetchRoute(RouteRequestParams(
+                  origin: _point(fixture!['origin']),
+                  destination: _point(fixture!['destination']),
+                  geometry: SupportedGeometry.polyline6)));
+          disconnectedPolicies.add({
+            'mode': mode.name,
+            'source': value.routeSource?.name,
+            'routeCount': value.directionsRoutes.length,
+            'errorCode': value.errorCode,
+            'errorDetails': value.errorDetails
+          });
+          if (mode == NavigationRouteMode.onlineOnly) {
+            check(value.directionsRoutes.isEmpty && value.errorCode != null,
+                'onlineOnly must fail without falling back while disconnected');
+          } else {
+            check(
+                value.routeSource == NavigationRouteSource.offline &&
+                    value.directionsRoutes.isNotEmpty,
+                '${mode.name} did not select installed offline data while disconnected');
+          }
+        }
+        report['disconnectedPolicies'] = disconnectedPolicies;
+        await offline.configure(routeMode: NavigationRouteMode.offlineOnly);
         await call('refreshMapResources.offline', offline.refreshMapResources);
         report['offlinePreview'] = offlineDebugValue(
             await call('getPreviewStatus.offline', offline.getPreviewStatus));

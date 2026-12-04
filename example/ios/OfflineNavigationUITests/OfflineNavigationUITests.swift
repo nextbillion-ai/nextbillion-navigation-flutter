@@ -30,7 +30,135 @@ final class OfflineNavigationUITests: XCTestCase {
         app.activate()
     }
 
+    func testSceneLifecycleColdLaunchAndForeground() throws {
+        app.launchEnvironment["OFFLINE_ACCEPTANCE_UI_TEST"] = "0"
+        for attempt in 1...2 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(sceneElement("NBNavigation examples").waitForExistence(timeout: 30), app.debugDescription)
+            let routeLab = app.buttons["Offline Route Lab"].firstMatch
+            XCTAssertTrue(routeLab.waitForExistence(timeout: 10))
+            routeLab.tap()
+            XCTAssertTrue(app.buttons["Initialize Engine"].waitForExistence(timeout: 30), app.debugDescription)
+
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(app.buttons["Initialize Engine"].waitForExistence(timeout: 15), app.debugDescription)
+            let back = app.buttons["Back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+            back.tap()
+            XCTAssertTrue(sceneElement("NBNavigation examples").waitForExistence(timeout: 15), app.debugDescription)
+            attach("Scene cold launch and foreground \(attempt)")
+        }
+    }
+
+    func testSceneLifecycleNativeNavigationPresentation() throws {
+        openSettingsRoot()
+        originalAirplane = try airplaneSwitch().value as? String == "1"
+        try readWifi()
+        try setAirplane(false)
+        try setWifi(true)
+        app.launchEnvironment["OFFLINE_ACCEPTANCE_UI_TEST"] = "0"
+        app.terminate()
+        app.launch()
+        let routeLab = app.buttons["Offline Route Lab"].firstMatch
+        XCTAssertTrue(routeLab.waitForExistence(timeout: 30), app.debugDescription)
+        routeLab.tap()
+        let initialize = app.buttons["Initialize Engine"]
+        XCTAssertTrue(initialize.waitForExistence(timeout: 30), app.debugDescription)
+        initialize.tap()
+        let initialized = sceneStatus("Engine initialized;")
+
+        let mode = app.buttons.matching(NSPredicate(format: "label IN %@",
+            ["onlineOnly", "offlineOnly", "onlinePreferred", "offlinePreferred", "smart"])).firstMatch
+        try revealSceneControl(mode)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: mode)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 120), .completed, app.debugDescription)
+        if mode.label != "onlineOnly" {
+            mode.tap()
+            let online = sceneElement("onlineOnly")
+            XCTAssertTrue(online.waitForExistence(timeout: 10), app.debugDescription)
+            online.tap()
+        }
+        let calculate = app.buttons["Calculate Route"]
+        try revealSceneControl(calculate)
+        try revealSceneControl(initialized)
+        calculate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let liveRoute = sceneStatus("Live result:")
+        XCTAssertTrue(liveRoute.waitForExistence(timeout: 90), app.debugDescription)
+
+        let preview = app.buttons["Preview"]
+        try revealSceneControl(preview)
+        if let status = liveRoute.value as? String, status.hasSuffix("error: -1007") {
+            throw XCTSkip("Native navigation presentation needs a live route; the device reports NETWORK_UNAVAILABLE (-1007).")
+        }
+        XCTAssertTrue(preview.isEnabled, "Route request failed: \(String(describing: liveRoute.value))\n\(app.debugDescription)")
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let previewBack = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(previewBack.waitForExistence(timeout: 30), app.debugDescription)
+        // Presentation completes before the preview's map resources finish loading.
+        Thread.sleep(forTimeInterval: 5)
+        attach("Scene native route preview")
+        previewBack.tap()
+
+        let fullScreen = app.buttons["Full screen"]
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 15), app.debugDescription)
+        fullScreen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let cancel = app.buttons["CancelButton"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 45), app.debugDescription)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15), app.debugDescription)
+        attach("Scene full-screen navigation after foreground")
+        cancel.tap()
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 30), app.debugDescription)
+
+        let embedded = app.buttons["Embedded"]
+        embedded.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 45), app.debugDescription)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(cancel.isHittable, app.debugDescription)
+        XCTAssertTrue(app.frame.contains(cancel.frame), "Embedded navigation exit must fit within the app window: \(cancel.frame)")
+        attach("Scene embedded navigation")
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        back.tap()
+        XCTAssertTrue(fullScreen.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(fullScreen.isHittable, app.debugDescription)
+    }
+
+    private func sceneElement(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func sceneStatus(_ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR value BEGINSWITH %@", prefix, prefix)).firstMatch
+    }
+
+    private func revealSceneControl(_ control: XCUIElement) throws {
+        for _ in 0..<12 {
+            if control.exists && control.isHittable { return }
+            // Drag outside the JSON editor so its inner scroll view cannot consume the gesture.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.8)).press(
+                forDuration: 0.05,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.3)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.4)
+            // XCTest cannot observe Flutter's scroll activity as native UIKit idleness.
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTFail("Scene control is not visible: \(control)\n\(app.debugDescription)")
+    }
+
     func testDisconnectedColdStartAndReroute() throws {
+        // Preparation needs connectivity even when a previous manual session
+        // left the device offline. Always restore the exact initial settings.
+        openSettingsRoot()
+        originalAirplane = try airplaneSwitch().value as? String == "1"
+        try readWifi()
+        try setAirplane(false)
+        try setWifi(true)
         launch("prepare")
         try wait(["PREPARE_OK"], timeout: 1000)
         let fixtureElement = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "FIXTURE:")).firstMatch
@@ -42,9 +170,6 @@ final class OfflineNavigationUITests: XCTestCase {
         let initialPid = pidLabel()
 
         openSettingsRoot()
-        let airplane = try airplaneSwitch()
-        originalAirplane = airplane.value as? String == "1"
-        try readWifi()
         try setAirplane(true)
         try setWifi(false)
         launch("offline")

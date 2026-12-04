@@ -38,10 +38,30 @@ enum NavigationRouteCodec {
             var json = root["road_info"] as? [String: Any] ?? [:]
             json["max_speed"] = roadInfo.maxSpeed.map { ["offset": $0.offset, "length": $0.length, "value": $0.value] as [String: Any] }
             json["truck_route"] = roadInfo.truckRoute.map { ["offset": $0.offset, "length": $0.length, "value": $0.value] as [String: Any] }
+            json["toll_distance"] = roadInfo.tollDistance
+            json["toll_cost"] = roadInfo.tollCost.map {
+                ["minimum_toll_cost": $0.minimumTollCost, "maximum_toll_cost": $0.maximumTollCost,
+                 "currency": $0.currency] as [String: Any]
+            }
+            json["toll_info"] = roadInfo.tollInfo.map {
+                ["name": $0.name, "latitude": $0.latitude, "longitude": $0.longitude] as [String: Any]
+            }
             root["road_info"] = json
         }
+        root["restriction_violations"] = route.restrictionViolations.map(restrictionMap)
         let data = try JSONSerialization.data(withJSONObject: root)
         return String(decoding: data, as: UTF8.self)
+    }
+
+    static func restrictionMap(_ value: RestrictionViolation) -> [String: Any] {
+        var result: [String: Any] = ["type": value.type, "names": value.names]
+        result["limit"] = value.limit
+        result["vehicle_value"] = value.vehicleValue
+        result["geometry"] = value.geometry
+        result["offset"] = value.offset
+        result["length"] = value.length
+        result["hazmat_type"] = value.hazmatType
+        return result
     }
 
     private static func stepMap(_ step: RouteStep, original: [String: Any], precision: Double) -> [String: Any] {
@@ -53,14 +73,13 @@ enum NavigationRouteCodec {
         json["rotary_name"] = roundabout ? step.names?.joined(separator: "; ") : nil
         json["pronunciation"] = (roundabout ? step.phoneticExitNames : step.phoneticNames)?.joined(separator: ";")
         json["rotary_pronunciation"] = roundabout ? step.phoneticNames?.joined(separator: ";") : nil
-        json["ref"] = step.codes?.joined(separator: ";")
+        // 4.1.4 only decodes ref. Retain an initial response's legacy reference
+        // alias as well; typed fused routes have no original JSON to fall back to.
+        let reference = step.codes?.joined(separator: ";") ?? (original["reference"] as? String)
+        json["ref"] = reference
+        json["reference"] = reference
         json["exits"] = step.exitCodes?.joined(separator: ";")
-        let destinations = step.destinations?.joined(separator: ",") ?? ""
-        if let codes = step.destinationCodes, !codes.isEmpty {
-            json["destinations"] = codes.joined(separator: ",") + ": " + destinations
-        } else {
-            json["destinations"] = step.destinations == nil ? nil : destinations
-        }
+        json["destinations"] = destinationText(step.destinations, codes: step.destinationCodes)
         json["mode"] = step.transportType.description
         json["driving_side"] = step.drivingSide.description
         json["geometry"] = polyline(step.coordinates ?? [], precision: precision)
@@ -171,7 +190,41 @@ enum NavigationRouteCodec {
         ["latitude": value.latitude, "longitude": value.longitude]
     }
 
-    private static func polyline(_ coordinates: [CLLocationCoordinate2D], precision: Double) -> String {
+    static func destinationText(_ destinations: [String]?, codes: [String]?) -> String? {
+        destinations.map { values in
+            let text = values.joined(separator: ",")
+            guard let codes, !codes.isEmpty else { return text }
+            return codes.joined(separator: ",") + ": " + text
+        }
+    }
+
+    /// Guard the SDK's Int8/Int32 decoder as well as its force-unwrapping
+    /// callers. Each coordinate uses at most six ASCII varint groups, and
+    /// latitude/longitude components must be complete pairs.
+    static func validGeometry(_ value: Any?, format: RouteShapeFormat, minimumPoints: Int = 0) -> Bool {
+        guard let encoded = value as? String,
+              format == .polyline || format == .polyline6 else { return false }
+        var groups = 0
+        var components = 0
+        for byte in encoded.utf8 {
+            guard (63...126).contains(byte) else { return false }
+            groups += 1
+            guard groups <= 6 else { return false }
+            if byte < 95 {
+                components += 1
+                groups = 0
+            }
+        }
+        guard groups == 0, components.isMultiple(of: 2), components / 2 >= minimumPoints else { return false }
+        let precision = format == .polyline ? 1e5 : 1e6
+        guard let coordinates: [CLLocationCoordinate2D] = decodePolyline(encoded, precision: precision) else { return false }
+        return coordinates.allSatisfy {
+            $0.latitude.isFinite && $0.longitude.isFinite &&
+                (-90...90).contains($0.latitude) && (-180...180).contains($0.longitude)
+        }
+    }
+
+    static func polyline(_ coordinates: [CLLocationCoordinate2D], precision: Double) -> String {
         var result = [UInt8]()
         var latitude: Int64 = 0
         var longitude: Int64 = 0

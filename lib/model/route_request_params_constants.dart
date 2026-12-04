@@ -106,6 +106,7 @@ enum SupportedOption {
   static SupportedOption? fromValue(String? s) => switch (s) {
         "flexible" => flexible,
         "fast" => fast,
+        "none" => fast,
         _ => flexible,
       };
 }
@@ -114,15 +115,54 @@ enum SupportedHazmatType {
   general,
   circumstantial,
   explosive,
-  harmfulToWater;
+  harmfulToWater,
+  explosives,
+  gas,
+  flammableLiquid,
+  flammableGas,
+  organic,
+  toxic,
+  radioactive,
+  corrosive,
+  other;
 
   static SupportedHazmatType? fromValue(String? s) => switch (s) {
         "general" => general,
         "circumstantial" => circumstantial,
         "explosive" => explosive,
         "harmful_to_water" => harmfulToWater,
+        "explosives" => explosives,
+        "gas" => gas,
+        "flammable_liquid" => flammableLiquid,
+        "flammable_gas" => flammableGas,
+        "organic" => organic,
+        "toxic" => toxic,
+        "radioactive" => radioactive,
+        "corrosive" => corrosive,
+        "other" => other,
         _ => null,
       };
+}
+
+/// Online Flexible API emission classes. Offline support is SDK dependent.
+enum SupportedEmissionClass {
+  euro0,
+  euro1,
+  euro2,
+  euro3,
+  euro4,
+  euro5,
+  euro6,
+  euro7,
+  euro8,
+  euro9;
+
+  static SupportedEmissionClass? fromValue(String? value) {
+    for (final item in values) {
+      if (item.name == value) return item;
+    }
+    return null;
+  }
 }
 
 enum SupportedApproaches {
@@ -144,6 +184,8 @@ extension EnumExtension on Enum {
     if (this == SupportedHazmatType.harmfulToWater) {
       return "harmful_to_water";
     }
+    if (this == SupportedHazmatType.flammableLiquid) return 'flammable_liquid';
+    if (this == SupportedHazmatType.flammableGas) return 'flammable_gas';
     if (this == SupportedAvoid.uTurn) {
       return "uturn";
     }
@@ -239,16 +281,25 @@ enum SupportedRoadInfo {
   maxSpeed,
 
   /// Include truck route information in the route response.
-  truckRoute;
+  truckRoute,
+  tollDistance,
+  tollCost,
+  tollInfo;
 
   static SupportedRoadInfo? fromValue(String? s) => switch (s) {
         "max_speed" => maxSpeed,
         "truck_route" => truckRoute,
+        "toll_distance" => tollDistance,
+        "toll_cost" => tollCost,
+        "toll_info" => tollInfo,
         _ => null,
       };
 
   String get description => switch (this) {
         SupportedRoadInfo.maxSpeed => "max_speed",
         SupportedRoadInfo.truckRoute => "truck_route",
+        SupportedRoadInfo.tollDistance => "toll_distance",
+        SupportedRoadInfo.tollCost => "toll_cost",
+        SupportedRoadInfo.tollInfo => "toll_info",
       };
 }

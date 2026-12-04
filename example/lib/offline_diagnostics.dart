@@ -142,7 +142,13 @@ Object? offlineDebugValue(Object? value) {
       'mapTiles': offlineDebugValue(value.mapTiles)
     };
   }
-  if (value is OfflineSubtaskResult) return offlineDebugValue(value.details);
+  if (value is OfflineSubtaskResult) {
+    return offlineDebugValue({
+      ...value.details,
+      'state': value.state.name,
+      'nativeState': value.nativeState
+    });
+  }
   if (value is OfflineMapPreviewStatus) {
     return {
       'stylesReady': value.stylesReady,

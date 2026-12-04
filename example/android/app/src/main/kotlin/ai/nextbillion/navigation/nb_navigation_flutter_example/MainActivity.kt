@@ -15,6 +15,28 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "example/offline_regression")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "documents" -> result.success(applicationContext.filesDir.absolutePath)
+                    "phase" -> result.success(intent?.getStringExtra("OFFLINE_REGRESSION_PHASE") ?: "")
+                    "network" -> {
+                        val manager = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+                        result.success(mapOf(
+                            "connected" to (capabilities != null),
+                            "validated" to (capabilities?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true),
+                            "wifi" to (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true),
+                            "cellular" to (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true),
+                        ))
+                    }
+                    "memory" -> result.success(mapOf(
+                        "pid" to android.os.Process.myPid(),
+                        "pssBytes" to android.os.Debug.getPss() * 1024L,
+                    ))
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, permissionChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

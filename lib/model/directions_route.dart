@@ -1,5 +1,58 @@
 part of '../nb_navigation_flutter.dart';
 
+List<RouteRestrictionViolation>? _restrictionViolations(dynamic value) =>
+    (value as List?)
+        ?.map((dynamic row) => RouteRestrictionViolation.fromJson(
+            (row as Map).cast<String, dynamic>()))
+        .toList();
+
+/// A restriction returned by the service. Missing numeric values stay absent;
+/// zero remains a valid reported value. Geometry uses the route's precision.
+class RouteRestrictionViolation {
+  Map<String, dynamic>? _nativeJson;
+  final String? type;
+  final num? limit;
+  final num? vehicleValue;
+  final List<String>? names;
+  final String? geometry;
+  final int? offset;
+  final int? length;
+  final String? hazmatType;
+
+  RouteRestrictionViolation(
+      {this.type,
+      this.limit,
+      this.vehicleValue,
+      this.names,
+      this.geometry,
+      this.offset,
+      this.length,
+      this.hazmatType});
+
+  factory RouteRestrictionViolation.fromJson(Map<String, dynamic> map) =>
+      RouteRestrictionViolation(
+        type: map['type'] as String?,
+        limit: map['limit'] as num?,
+        vehicleValue: map['vehicle_value'] as num?,
+        names: (map['names'] as List?)?.cast<String>(),
+        geometry: map['geometry'] as String?,
+        offset: (map['offset'] as num?)?.toInt(),
+        length: (map['length'] as num?)?.toInt(),
+        hazmatType: map['hazmat_type'] as String?,
+      ).._nativeJson = _copyRouteJson(map);
+
+  Map<String, dynamic> toJson() => _mergeRouteJson(_nativeJson, {
+        'type': type,
+        'limit': limit,
+        'vehicle_value': vehicleValue,
+        'names': names,
+        'geometry': geometry,
+        'offset': offset,
+        'length': length,
+        'hazmat_type': hazmatType,
+      });
+}
+
 class DirectionsRoute {
   Map<String, dynamic>? _nativeJson;
   num? distance;
@@ -14,6 +67,7 @@ class DirectionsRoute {
   String? voiceLanguage;
   List<CongestionLevel>? congestion;
   Map<String, dynamic>? roadInfo;
+  List<RouteRestrictionViolation>? restrictionViolations;
 
   DirectionsRoute({
     this.distance,
@@ -28,6 +82,7 @@ class DirectionsRoute {
     this.voiceLanguage,
     this.congestion,
     this.roadInfo,
+    this.restrictionViolations,
   });
 
   factory DirectionsRoute.fromJson(Map<String, dynamic> map) {
@@ -46,7 +101,7 @@ class DirectionsRoute {
       routeIndex: map['routeIndex'] as String?,
       routeOptions: map['routeOptions'] != null
           ? RouteRequestParams.fromJson(
-              map['routeOptions'] as Map<String, dynamic>)
+              (map['routeOptions'] as Map).cast<String, dynamic>())
           : throw ArgumentError('routeOptions cannot be null'),
       weight: map['weight'] as num?,
       countryCode: map['countryCode'] as String?,
@@ -58,7 +113,10 @@ class DirectionsRoute {
           [],
       roadInfo:
           (map['road_info'] as Map<dynamic, dynamic>?)?.cast<String, dynamic>(),
-    ).._nativeJson = _copyRouteJson(map);
+      restrictionViolations:
+          _restrictionViolations(map['restriction_violations']),
+    ).._nativeJson = _copyRouteMetadata(
+        map, ['legs', 'road_info', 'routeOptions', 'restriction_violations']);
   }
 
   factory DirectionsRoute.fromJsonWithOption(
@@ -87,7 +145,10 @@ class DirectionsRoute {
           [],
       roadInfo:
           (map['road_info'] as Map<dynamic, dynamic>?)?.cast<String, dynamic>(),
-    ).._nativeJson = _copyRouteJson(map);
+      restrictionViolations:
+          _restrictionViolations(map['restriction_violations']),
+    ).._nativeJson = _copyRouteMetadata(
+        map, ['legs', 'road_info', 'routeOptions', 'restriction_violations']);
   }
 
   Map<String, dynamic> toJson() {
@@ -105,6 +166,8 @@ class DirectionsRoute {
       "congestion":
           congestion?.map((congestion) => congestion.index).toList() ?? [],
       'road_info': roadInfo,
+      'restriction_violations':
+          restrictionViolations?.map((value) => value.toJson()).toList(),
     });
   }
 }
@@ -113,6 +176,13 @@ class DirectionsRoute {
 // Merge modeled values recursively so application edits still take effect.
 Map<String, dynamic> _copyRouteJson(Map<String, dynamic> map) =>
     (_copyRouteValue(map) as Map).cast<String, dynamic>();
+
+// Each modeled child retains its own metadata, so replacing or moving a child
+// cannot import fields from the object that previously occupied its position.
+Map<String, dynamic> _copyRouteMetadata(
+        Map<String, dynamic> map, List<String> children) =>
+    _copyRouteJson(Map<String, dynamic>.of(map)
+      ..removeWhere((key, _) => children.contains(key)));
 
 dynamic _copyRouteValue(dynamic value) {
   if (value is Map) {
@@ -135,11 +205,7 @@ Map<String, dynamic> _mergeRouteJson(
       };
     }
     if (value is List) {
-      return [
-        for (var index = 0; index < value.length; index++)
-          merge(old is List && index < old.length ? old[index] : null,
-              value[index])
-      ];
+      return _copyRouteValue(value);
     }
     return value;
   }
@@ -149,6 +215,7 @@ Map<String, dynamic> _mergeRouteJson(
 }
 
 class Leg {
+  Map<String, dynamic>? _nativeJson;
   Distance? distance;
   TimeDuration? duration;
   List<RouteStep>? steps;
@@ -159,10 +226,11 @@ class Leg {
   factory Leg.fromJson(Map<String, dynamic> map) {
     return Leg(
       distance: map['distance'] != null
-          ? Distance.fromJson(map['distance'] as Map<String, dynamic>)
+          ? Distance.fromJson((map['distance'] as Map).cast<String, dynamic>())
           : null,
       duration: map['duration'] != null
-          ? TimeDuration.fromJson(map['duration'] as Map<String, dynamic>)
+          ? TimeDuration.fromJson(
+              (map['duration'] as Map).cast<String, dynamic>())
           : null,
       steps: (map['steps'] as List<dynamic>?)
               ?.whereType<Map<dynamic, dynamic>>() // Fi
@@ -174,20 +242,21 @@ class Leg {
           }).toList() ??
           [],
       summary: map['summary'] as String?,
-    );
+    ).._nativeJson = _copyRouteMetadata(map, ['steps', 'distance', 'duration']);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'distance': distance?.toJson(),
       'duration': duration?.toJson(),
       'steps': steps?.map((x) => x.toJson()).toList(),
       'summary': summary,
-    };
+    });
   }
 }
 
 class Distance {
+  Map<String, dynamic>? _nativeJson;
   num? value;
 
   Distance({
@@ -197,17 +266,18 @@ class Distance {
   factory Distance.fromJson(Map<String, dynamic> map) {
     return Distance(
       value: (map['value'] as num?) ?? 0.0,
-    );
+    ).._nativeJson = _copyRouteJson(map);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'value': value,
-    };
+    });
   }
 }
 
 class TimeDuration {
+  Map<String, dynamic>? _nativeJson;
   num? value;
 
   TimeDuration({
@@ -217,12 +287,12 @@ class TimeDuration {
   factory TimeDuration.fromJson(Map<String, dynamic> map) {
     return TimeDuration(
       value: (map['value'] as num?) ?? 0.0,
-    );
+    ).._nativeJson = _copyRouteJson(map);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'value': value,
-    };
+    });
   }
 }

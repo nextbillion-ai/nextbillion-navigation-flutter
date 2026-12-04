@@ -69,7 +69,14 @@ void main() {
                 'message': 'Disk busy'
               },
             });
-    final value = await offline.deleteRegion(42);
+    late OfflineRegionOperation value;
+    try {
+      await offline.deleteRegion(42);
+      fail('Expected partial failure');
+    } on OfflineRegionOperationException catch (error) {
+      value = error.outcome;
+      expect(error.operation, 'deleteRegion');
+    }
     expect(value.routing.hasError, isFalse);
     expect(value.mapTiles.hasError, isTrue);
     expect(value.hasError, isTrue);

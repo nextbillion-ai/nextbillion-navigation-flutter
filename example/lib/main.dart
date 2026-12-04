@@ -20,9 +20,11 @@ import 'launch_preview_screen.dart';
 import 'offline_navigation.dart';
 import 'offline_download_manager.dart';
 import 'offline_diagnostics.dart';
+import 'offline_route_lab.dart';
 
 final Map<String, Widget> _allPages = <String, Widget>{
   OfflineDownloadManager.title: const OfflineDownloadManager(),
+  OfflineRouteLab.title: const OfflineRouteLab(),
   OfflineNavigationExample.title: const OfflineNavigationExample(),
   FullNavigationExample.title: const FullNavigationExample(),
   LaunchEmbeddedNavigationView.title: const LaunchEmbeddedNavigationView(),
@@ -41,7 +43,7 @@ final Map<String, Widget> _allPages = <String, Widget>{
 };
 
 class NavigationDemo extends StatefulWidget {
-  static const String accessKey = String.fromEnvironment("ACCESS_KEY");
+  static const String accessKey = String.fromEnvironment('ACCESS_KEY');
 
   const NavigationDemo({super.key});
 
@@ -157,6 +159,7 @@ class _NavigationDemoState extends State<NavigationDemo> {
     }
     if (!mounted) return;
     final bool hasPermission = page is OfflineDownloadManager ||
+        page is OfflineRouteLab ||
         await _requestLocationPermission(
           showDeniedMessage: true,
         );

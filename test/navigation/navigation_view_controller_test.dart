@@ -145,6 +145,27 @@ void main() {
     verify(mockNavViewPlatform.dispose()).called(1);
   });
 
+  test('native initialization errors are delivered to the application callback',
+      () async {
+    final stream = StreamController<NavigationProgress?>();
+    final platform = MockNBNavigationViewPlatform();
+    when(platform.navProgressListener).thenAnswer((_) => stream.stream);
+    final errors = <Object>[];
+    final controller = NavigationViewController(
+      navViewPlatform: platform,
+      onNavigationError: errors.add,
+    );
+    final error = ArgumentError('Invalid cached navigation route');
+    stream.addError(error, StackTrace.current);
+    await Future<void>.delayed(Duration.zero);
+    expect(errors, [same(error)]);
+    await controller.dispose();
+    stream.addError(ArgumentError('Disposed'));
+    await Future<void>.delayed(Duration.zero);
+    expect(errors, hasLength(1));
+    await stream.close();
+  });
+
   test(
       'native teardown waits for stream cancellation and retains the channel until stopped',
       () async {

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Nbmap
 import Flutter
 import NbmapNavigation
 import NbmapCoreNavigation
@@ -33,7 +34,11 @@ class RouteFetcherHandler: MethodChannelHandler {
         case MethodID.NAVIGATION_FETCH_ROUTE:
             guard let args = call.arguments as? String,
                   let routeOptions = Convert.convertRouteRequestParams(arguments: args) else {
-                result(FlutterError(code: "INVALID_ARGUMENT", message: "Invalid route parameters", details: nil))
+                result(NavigationBridgeError.routeResponse(BridgeFailure("INVALID_ARGUMENT", "Invalid route parameters")))
+                return
+            }
+            guard !(NGLAccountManager.accessToken ?? "").isEmpty else {
+                result(NavigationBridgeError.routeResponse(BridgeFailure("ENGINE_NOT_INITIALIZED", "Initialize the NextBillion account first")))
                 return
             }
             requestRoute(with: routeOptions, call: call, result: result)
@@ -64,12 +69,12 @@ class RouteFetcherHandler: MethodChannelHandler {
                 result("")
                 return
             }
-            if let timeDuration = arguments["duration"] as? Double {
+            if let timeDuration = arguments["duration"] as? Double, timeDuration.isFinite {
                 var durationText = ""
                 if let hardcodedTime = self.dateComponentsFormatter.string(from: 61), timeDuration < 60 {
                     durationText = String.localizedStringWithFormat(NSLocalizedString("LESS_THAN", bundle: .main, value: "<%@", comment: "Format string for a short distance or time less than a minimum threshold; 1 = duration remaining"), hardcodedTime)
                 } else {
-                    durationText = (self.dateComponentsFormatter.string(from: TimeInterval(timeDuration)))!
+                    durationText = self.dateComponentsFormatter.string(from: TimeInterval(timeDuration)) ?? ""
                 }
                 result(durationText)
             } else {
@@ -82,7 +87,8 @@ class RouteFetcherHandler: MethodChannelHandler {
                 result(nil)
                 return
             }
-            if let timeDuration = arguments["duration"] as? Double, let isPrimaryRoute = arguments["isPrimaryRoute"] as? Bool {
+            if let timeDuration = arguments["duration"] as? Double, timeDuration.isFinite,
+               let isPrimaryRoute = arguments["isPrimaryRoute"] as? Bool {
                 
                 let durationSymbol = RouteDurationSymbol.init(duration: timeDuration, isPrimary: isPrimaryRoute, durationSymbolType: NavigationMapView.DurationSymbolType.routeDuration)
                 
@@ -126,13 +132,12 @@ class RouteFetcherHandler: MethodChannelHandler {
         NBNavigation.fetchRoute(options: options, completion: { routes, source, error in
             DispatchQueue.main.async {
                 if let error {
-                    let failure = NavigationBridgeError.flutterError(error)
-                    result(["message": failure.message ?? "Route request failed", "errorCode": (error as NSError).code,
-                            "errorDetails": ["code": failure.code, "nativeDetails": failure.details as Any]])
+                    result(NavigationBridgeError.routeResponse(error))
                     return
                 }
                 guard let routes, !routes.isEmpty else {
-                    result(["message": "No routes returned", "errorCode": -1])
+                    result(["message": "No routes returned", "errorCode": -1,
+                            "errorDetails": ["code": "NO_ROUTES"]])
                     return
                 }
                 do {

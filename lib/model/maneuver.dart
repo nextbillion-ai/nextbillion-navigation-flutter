@@ -1,6 +1,7 @@
 part of '../nb_navigation_flutter.dart';
 
 class Maneuver {
+  Map<String, dynamic>? _nativeJson;
   num? bearingAfter;
   num? bearingBefore;
   num? bearing;
@@ -23,14 +24,14 @@ class Maneuver {
     this.muted,
   });
 
-
   factory Maneuver.fromJson(Map<String, dynamic> map) {
     return Maneuver(
       bearingAfter: (map['bearing_after'] as num?)?.toDouble(),
       bearingBefore: (map['bearing_before'] as num?)?.toDouble(),
       bearing: (map['bearing'] as num?)?.toDouble(),
-      coordinate: map['coordinate'] is Map<String, dynamic>
-          ? Coordinate.fromJson(map['coordinate'] as Map<String, dynamic>)
+      coordinate: map['coordinate'] is Map
+          ? Coordinate.fromJson(
+              (map['coordinate'] as Map).cast<String, dynamic>())
           : null,
       instruction: map['instruction'] as String?,
       modifier: map['modifier'] as String?,
@@ -38,14 +39,16 @@ class Maneuver {
       muted: map['muted'] as bool?,
       voiceInstructions: (map['voice_instruction'] is List)
           ? (map['voice_instruction'] as List)
-          .map((vi) => VoiceInstruction.fromJson(vi as Map<String, dynamic>))
-          .toList()
+              .map((vi) => VoiceInstruction.fromJson(
+                  (vi as Map).cast<String, dynamic>()))
+              .toList()
           : [],
-    );
+    ).._nativeJson =
+        _copyRouteMetadata(map, ['coordinate', 'voice_instruction']);
   }
 
   Map<String, dynamic> toJson() {
-    final Map<String, dynamic> maps = {
+    return _mergeRouteJson(_nativeJson, {
       'bearing_after': bearingAfter,
       'bearing_before': bearingBefore,
       'coordinate': coordinate?.toJson(),
@@ -54,17 +57,13 @@ class Maneuver {
       'bearing': bearing,
       'muted': muted,
       'voice_instruction': voiceInstructions?.map((vi) => vi.toJson()).toList(),
-    };
-
-    if (modifier != null && modifier!.isNotEmpty) {
-      maps["modifier"] = modifier;
-    }
-
-    return maps;
+      'modifier': modifier,
+    });
   }
 }
 
 class Coordinate {
+  Map<String, dynamic>? _nativeJson;
   double latitude;
   double longitude;
 
@@ -79,15 +78,17 @@ class Coordinate {
     return Coordinate(
       latitude: latitude,
       longitude: longitude,
-    );
+    ).._nativeJson = _copyRouteJson(map);
   }
 
   Map<String, dynamic> toJson() {
-    return {'latitude': latitude, 'longitude': longitude};
+    return _mergeRouteJson(
+        _nativeJson, {'latitude': latitude, 'longitude': longitude});
   }
 }
 
 class VoiceInstruction {
+  Map<String, dynamic>? _nativeJson;
   String? instruction;
   String? ssmlAnnouncement;
   double? distanceAlongGeometry;
@@ -104,17 +105,18 @@ class VoiceInstruction {
     return VoiceInstruction(
       instruction: map['instruction'] as String?,
       ssmlAnnouncement: map['ssmlAnnouncement'] as String?,
-      distanceAlongGeometry: (map['distance_along_geometry'] as num?)?.toDouble(),
+      distanceAlongGeometry:
+          (map['distance_along_geometry'] as num?)?.toDouble(),
       unit: map['unit'] as String?,
-    );
+    ).._nativeJson = _copyRouteJson(map);
   }
 
   Map<String, dynamic> toJson() {
-    return {
+    return _mergeRouteJson(_nativeJson, {
       'instruction': instruction,
       'ssmlAnnouncement': ssmlAnnouncement,
       'distance_along_geometry': distanceAlongGeometry,
       'unit': unit,
-    };
+    });
   }
 }

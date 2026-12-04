@@ -38,20 +38,22 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
   @override
   Future<DirectionsRouteResponse> fetchRoute(
       RouteRequestParams routeRequestParams) async {
+    final requestedOption = routeRequestParams.option;
     final dynamic result = await _channel.invokeMethod(
         NBRouteMethodID.nbFetchRouteMethod, jsonEncode(routeRequestParams));
     if (result is String) {
       final json = jsonDecode(result) as Map<String, dynamic>;
-      return _handleRouteResult(json);
+      return _handleRouteResult(json, requestedOption);
     } else if (result is Map) {
       final Map<String, dynamic> resultMap = Map<String, dynamic>.from(result);
-      return _handleRouteResult(resultMap);
+      return _handleRouteResult(resultMap, requestedOption);
     } else {
       throw Exception("Unexpected result type: ${result.runtimeType}");
     }
   }
 
-  DirectionsRouteResponse _handleRouteResult(Map<dynamic, dynamic> result) {
+  DirectionsRouteResponse _handleRouteResult(
+      Map<dynamic, dynamic> result, SupportedOption? requestedOption) {
     final List<String> routeJson =
         List<String>.from(result["routeResult"] as List<dynamic>? ?? []);
     final int? errorCode = result["errorCode"] as int?;
@@ -65,8 +67,14 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
 
     RouteRequestParams? requestParams;
     if (routeRequest.isNotEmpty) {
-      requestParams =
-          RouteRequestParams.fromJson(Map<String, dynamic>.from(routeRequest));
+      requestParams = RouteRequestParams.fromJson({
+        ...routeRequest,
+        // Older Android bridges omitted the SDK's null fast-provider sentinel.
+        // Recover it from this request, without reinterpreting missing options
+        // in arbitrary persisted routes or retaining a mutable caller object.
+        if (routeRequest['option'] == null && requestedOption != null)
+          'option': requestedOption.description,
+      });
     }
 
     final List<DirectionsRoute> routes = [];
@@ -78,6 +86,15 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
         if (requestParams != null) {
           route = DirectionsRoute.fromJsonWithOption(routeMap, requestParams);
         } else {
+          final nativeOptions = routeMap['routeOptions'];
+          if (nativeOptions is Map &&
+              nativeOptions['option'] == null &&
+              requestedOption != null) {
+            routeMap['routeOptions'] = {
+              ...nativeOptions.cast<String, dynamic>(),
+              'option': requestedOption.description,
+            };
+          }
           route = DirectionsRoute.fromJson(routeMap);
         }
         routes.add(route);
@@ -85,8 +102,13 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
     }
     return DirectionsRouteResponse(
         directionsRoutes: routes,
-        message: message,
-        errorCode: errorCode,
+        message: message ??
+            (routes.isEmpty && (errorCode == null || errorCode == 0)
+                ? 'No routes returned'
+                : null),
+        errorCode: routes.isEmpty && (errorCode == null || errorCode == 0)
+            ? -1
+            : errorCode,
         routeSource: switch (result['routeSource']) {
           'online' => NavigationRouteSource.online,
           'offline' => NavigationRouteSource.offline,
@@ -94,7 +116,9 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
         },
         errorDetails: result['errorDetails'] is Map
             ? _offlineMap(result['errorDetails'])
-            : null);
+            : routes.isEmpty && (errorCode == null || errorCode == 0)
+                ? {'code': 'NO_ROUTES'}
+                : null);
   }
 
   @override
@@ -155,6 +179,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
 
   @override
   Future<String?> getFormattedDuration(num durationSeconds) async {
+    if (!durationSeconds.isFinite) return '';
     try {
       return await _channel.invokeMethod(NBRouteMethodID.routeFormattedDuration,
           {"duration": durationSeconds.toDouble()});
@@ -181,6 +206,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
   @override
   Future<Uint8List?> captureRouteDurationSymbol(
       DirectionsRoute route, bool isPrimaryRoute) async {
+    if (!(route.duration ?? 0).isFinite) return null;
     try {
       return await _channel.invokeMethod(
           NBRouteMethodID.navigationCaptureRouteDurationSymbol, {
