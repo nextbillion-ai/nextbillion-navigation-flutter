@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.1.0-dev.2]
+
+### Changed
+
+- Update Maps Flutter to 4.0.1 and Android Maps to 3.4.1.
+
+### Fixed
+
+- Prevent an Android crash when a style reload or tile server switch removes a layer referenced by the location indicator.
+- Notify each affected Android map once per loaded style after a global tile server change.
+
 ## [4.1.0-dev.1]
 
 ### Changed
