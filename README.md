@@ -58,8 +58,8 @@ subclass. See `example/ios/Runner/AppDelegate.swift` and `SceneDelegate.swift`.
 * In the build settings, locate "**Build Libraries for Distribution**" and ensure it is set to "**No**".
   <img width="1061" src="https://github.com/nextbillion-ai/nb-navigation-flutter/assets/100656364/641c31b7-3d9a-4337-b5e5-f7808cd0c737">
 #### Android
-The example resolves Android Navigation **3.2.0** and Android Maps **3.4.1**
-from Maven Central. Maps Flutter **4.0.1** supplies the Maps dependency.
+The example resolves Android Navigation **3.2.0** and Android Maps **3.4.2**
+from Maven Central. Maps Flutter **4.0.2** supplies the Maps dependency.
 [Maven Central release](https://repo.maven.apache.org/maven2/ai/nextbillion/nb-navigation-android/3.2.0/)
 
 * Important :If you want to use the NavigationView, you need to to make the `MainActivity` extend `FlutterFragmentActivity` instead of `FlutterActivity` in the Android project.
@@ -194,7 +194,7 @@ reinitialization. Do not rewrite or delete existing local download directories.
 Region `name` is a display label; `catalogName`, `adminLevel`, `adminType`, and
 `source` retain published metadata without assuming every country has counties.
 
-iOS Navigation 4.2.0 and [Maps Flutter 4.0.1](https://pub.dev/packages/nb_maps_flutter/versions/4.0.1)
+iOS Navigation 4.2.0 and [Maps Flutter 4.0.2](https://pub.dev/packages/nb_maps_flutter/versions/4.0.2)
 share one Swift package for iOS Maps 2.4.0.
 
 Use `pauseRegion`, `resumeRegion`, `cancelRegion`, and `deleteRegion` with the same

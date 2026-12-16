@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.1.0-dev.3]
+
+### Changed
+
+- Update Maps Flutter to 4.0.2 and Android Maps to 3.4.2.
+
+### Fixed
+
+- Prevent an Android crash when a duplicate GeoJSON source is rejected while an update is pending.
+- Return `MAP_ERROR` for duplicate source IDs on Android and iOS while preserving the original source.
+
 ## [4.1.0-dev.2]
 
 ### Changed
