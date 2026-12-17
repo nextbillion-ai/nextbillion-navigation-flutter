@@ -62,6 +62,10 @@ public class Convert {
         if let alternatives = options["alternatives"] as? Bool {
             routeOptions.includesAlternativeRoutes = alternatives
         }
+        // Flutter uses 0 for Off. The SDK accepts only 1...3 and has a separate enable flag.
+        if let count = options["altCount"] as? Int, (1...3).contains(count) {
+            routeOptions.alternativeCount = count
+        }
         
         if let mapOption = options["option"] as? String, let optionValue = mapOptions[mapOption] {
             routeOptions.mapOption = optionValue
@@ -197,6 +201,7 @@ public class Convert {
         options["language"] = routeOptions.locale.identifier
         options["unit"] = routeOptions.distanceMeasurementSystem.description
         options["alternatives"] = routeOptions.includesAlternativeRoutes
+        options["altCount"] = routeOptions.includesAlternativeRoutes ? routeOptions.alternativeCount : 0
         // The SDK calls its fast provider "none"; Flutter's public name is fast.
         options["option"] = routeOptions.mapOption == .none ? "fast" : routeOptions.mapOption.rawValue
         options["departureTime"] = routeOptions.departureTime
