@@ -51,6 +51,19 @@ class RouteBridgeErrorTest {
         assertEquals(params.roadInfo(), restored.roadInfo())
     }
 
+    @Test fun arrivalApproachesKeepTheirOrderAcrossTheBridgeAndCache() {
+        val params = RouteFetcherHandler.prepareRouteRequest("""
+            {"origin":[-77.1,38.8],"destination":[-77.2,38.9],
+             "waypoints":[[-77.12,38.82],[-77.14,38.84]],
+             "approaches":["curb","unrestricted","curb"]}
+        """.trimIndent())
+        val expected = listOf("curb", "unrestricted", "curb")
+        assertEquals(expected, params.approaches())
+        val route = DirectionsRoute.builder().distance(1.0).duration(2.0).routeOptions(params).build()
+        val restored = Convert.navigationRoute(Convert.routeToJson(route))
+        assertEquals(expected, restored.routeOptions()!!.approaches())
+    }
+
     @Test fun newHttpExceptionPreservesStatusMessageAndRestrictionDetails() {
         val body = """{"msg":"Restricted road","restriction_violations":[{"type":"height","limit":0,"vehicle_value":4.5,"offset":0}]}"""
             .toResponseBody("application/json".toMediaType())

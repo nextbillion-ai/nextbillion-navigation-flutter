@@ -384,7 +384,7 @@ void main() {
         geometry: SupportedGeometry.polyline6,
         waypoints: [const LatLng(36.169941, -115.139832)],
         hazmatType: [SupportedHazmatType.general],
-        approaches: [SupportedApproaches.curb],
+        approaches: [SupportedApproaches.unrestricted, SupportedApproaches.curb],
         crossBorder: true,
         truckAxleLoad: 10.5,
         allow: 'taxi',
@@ -412,7 +412,7 @@ void main() {
       expect(json['geometry'], 'polyline6');
       expect(json['waypoints'], [[-115.139832, 36.169941]]);
       expect(json['hazmatType'], ['general']);
-      expect(json['approaches'], ['curb']);
+      expect(json['approaches'], ['unrestricted', 'curb']);
       expect(json['crossBorder'], true);
       expect(json['truckAxleLoad'], 10.5);
       expect(json['allow'], 'taxi');

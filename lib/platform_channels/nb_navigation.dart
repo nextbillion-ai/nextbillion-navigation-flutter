@@ -39,9 +39,12 @@ mixin NBNavigation {
   }
 
   /// Fetches a route based on the provided [routeRequestParams].
-  /// The [routeResultCallBack] will be invoked with the result.
+  /// Throws [ArgumentError] if a nonempty [RouteRequestParams.approaches]
+  /// list does not match the arrival count. Android also accepts a legacy
+  /// list containing an extra entry for the origin.
   static Future<DirectionsRouteResponse> fetchRoute(
       RouteRequestParams routeRequestParams) async {
+    routeRequestParams._validateApproaches();
     return await _nbNavigationPlatform.fetchRoute(routeRequestParams);
   }
 

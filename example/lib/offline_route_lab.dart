@@ -152,7 +152,6 @@ RouteRequestParams parseOfflineRouteRequest(String text) {
     'avoid',
     'hazmatType',
     'emissionClasses',
-    'approaches',
     'roadInfo',
     'truckType'
   ]) {

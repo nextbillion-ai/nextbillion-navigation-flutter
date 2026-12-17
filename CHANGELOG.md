@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Validate nonempty `approaches` when fetching routes. Supply one entry per
+  intermediate waypoint and one for the destination. Android continues to
+  accept legacy lists that include the origin. Other length mismatches now
+  throw `ArgumentError` before the native request.
+- Preserve skipped arrivals when reading route JSON. Null and empty string
+  entries become `unrestricted`, and unknown values throw `FormatException`.
+
 ## [4.1.0-dev.3]
 
 ### Changed

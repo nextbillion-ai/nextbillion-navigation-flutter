@@ -506,6 +506,37 @@ RouteRequestParams requestParams = RouteRequestParams(
       // geometry: SupportedGeometry.polyline,
     );
 ```
+* Set arrival sides (optional)
+
+Omit `approaches` or pass `null` or `[]` to leave every stop unrestricted,
+even when the route has multiple waypoints. Otherwise, supply one entry per
+intermediate waypoint in order and one for the destination. Exclude the
+origin. For a direct trip, `[SupportedApproaches.curb]` requests arrival on
+the local driving side at the destination.
+
+```dart
+final request = RouteRequestParams(
+  origin: origin,
+  waypoints: [waypoint1, waypoint2],
+  destination: dest,
+  approaches: [
+    SupportedApproaches.curb,          // waypoint1
+    SupportedApproaches.unrestricted,  // waypoint2
+    SupportedApproaches.curb,          // destination
+  ],
+);
+```
+
+`NBNavigation.fetchRoute` rejects mismatched lengths with `ArgumentError`.
+Android also accepts an existing list that includes the origin and passes
+it through unchanged. Android SDK 3.2.0 indexes offline approaches from
+the origin, so an arrival-only list can apply a restriction one stop early
+when routing offline. Flutter does not add or remove entries when switching
+route sources.
+
+When importing JSON, `null` or `""` inside the list means `unrestricted` at
+that position. Unknown entries throw `FormatException`.
+
 * Fetch routes
 Fetch route with requestParams using NBNavigation.fetchRoute(), and obtain the route result from `Future<DirectionsRouteResponse>`.
   ```
