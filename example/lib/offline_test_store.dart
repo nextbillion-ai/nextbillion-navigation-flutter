@@ -7,7 +7,13 @@ import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 /// Example-only, app-private storage. Cached routes never include request keys.
 class OfflineTestStore {
   static const channel = MethodChannel('example/offline_regression');
-  static const _names = {'route-cache', 'data-source', 'route-report'};
+  static const _names = {
+    'route-cache',
+    'data-source',
+    'route-report',
+    'navigation-settings',
+    'maps-country'
+  };
 
   Future<File> _file(String name) async {
     if (!_names.contains(name)) throw ArgumentError.value(name, 'name');

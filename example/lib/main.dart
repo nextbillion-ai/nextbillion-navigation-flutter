@@ -17,16 +17,14 @@ import 'draw_route_line_with_raw_json.dart';
 import 'embedded_navigation_view_integration.dart';
 import 'full_navigation_example.dart';
 import 'launch_preview_screen.dart';
-import 'offline_navigation.dart';
-import 'offline_download_manager.dart';
+import 'offline_maps_page.dart';
 import 'offline_diagnostics.dart';
-import 'offline_route_lab.dart';
+import 'truck_route_tolls.dart';
 
 final Map<String, Widget> _allPages = <String, Widget>{
-  OfflineDownloadManager.title: const OfflineDownloadManager(),
-  OfflineRouteLab.title: const OfflineRouteLab(),
-  OfflineNavigationExample.title: const OfflineNavigationExample(),
   FullNavigationExample.title: const FullNavigationExample(),
+  OfflineMapsPage.title: const OfflineMapsPage(),
+  TruckRouteTolls.title: const TruckRouteTolls(),
   LaunchEmbeddedNavigationView.title: const LaunchEmbeddedNavigationView(),
   CustomViewOnNavigationView.title: const CustomViewOnNavigationView(),
   LaunchNavigation.title: const LaunchNavigation(),
@@ -158,8 +156,9 @@ class _NavigationDemoState extends State<NavigationDemo> {
       return;
     }
     if (!mounted) return;
-    final bool hasPermission = page is OfflineDownloadManager ||
-        page is OfflineRouteLab ||
+    final bool hasPermission = page is OfflineMapsPage ||
+        page is TruckRouteTolls ||
+        page is FullNavigationExample ||
         await _requestLocationPermission(
           showDeniedMessage: true,
         );
@@ -203,7 +202,7 @@ class _NavigationDemoState extends State<NavigationDemo> {
       const Text('Configure Test Key', style: TextStyle(fontSize: 22)),
       const SizedBox(height: 12),
       const Text(
-          'Enter a valid NextBillion access key to open Offline Downloads. This example uses TomTom. The key stays in memory for this session and is never saved to configuration files or call history.'),
+          'Enter a valid NextBillion access key to open the examples. This example uses TomTom. The key stays in memory for this session and is never saved to configuration files or call history.'),
       const SizedBox(height: 16),
       TextField(
           controller: _keyInput,

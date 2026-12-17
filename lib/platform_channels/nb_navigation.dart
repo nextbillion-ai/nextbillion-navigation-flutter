@@ -21,11 +21,19 @@ mixin NBNavigation {
     return await NextBillion.setApiKeyHeaderName(name);
   }
 
-  static Future<void> initNextBillionWithTileServer({required String accessKey,required WellKnownTileServer server}) async {
+  /// Initializes the SDK with the selected tile server.
+  /// Use [WellKnownTileServer.nbTomtom] for offline maps and navigation.
+  /// [WellKnownTileServer.nbMapTiler] supports online use only.
+  static Future<void> initNextBillionWithTileServer(
+      {required String accessKey, required WellKnownTileServer server}) async {
     return await NextBillion.initNextBillionWithTileServer(accessKey, server);
   }
 
-  static Future<bool> switchTileServer({required WellKnownTileServer server}) async {
+  /// Switches tile servers. Offline maps and navigation are unavailable with
+  /// [WellKnownTileServer.nbMapTiler]. Switch to [WellKnownTileServer.nbTomtom]
+  /// before using offline features.
+  static Future<bool> switchTileServer(
+      {required WellKnownTileServer server}) async {
     return await NextBillion.switchWellKnownTileServer(server) ?? false;
   }
 

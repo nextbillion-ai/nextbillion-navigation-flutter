@@ -18,24 +18,97 @@ The example uses Swift Package Manager exclusively. SPM is already enabled in
 or opening `ios/Runner.xcworkspace`. Native dependencies are declared in the
 plugin's `ios/nb_navigation_flutter/Package.swift`.
 
-## Offline download manager
+## Full Navigation
 
-Open **Offline Downloads** from the home screen. The page uses the Navigation SDK's
-native routing and map download APIs and does not require location permission.
+Open **Full Navigation Experience Example**. Search for a starting place,
+enter a latitude and longitude, long press the map or use **My location**.
+Select a destination to calculate a route. Manual stops work without GPS
+permission. **Edit stops** lets you insert, remove, drag, reverse or import
+stops. Paste one latitude, longitude pair per line. The curb button applies
+to a single arrival. **Optimize online** requires at least two intermediate
+stops and a car, taxi or truck.
 
-- **Available**: country/name/ID filtering, download size, update availability.
-- **Tasks**: independent routing tile counts and map byte counts; download,
-  pause, resume, cancel, and deletion confirmation.
-- **Installed**: local packages and completeness, available without an online catalog.
-- **Diagnostics**: all five routing modes, network policy, configuration/support checks,
-  idempotent initialization, preview refresh, health, progress subscription,
-  page-session rebinding, shutdown/reinitialization, and the last 80 method calls.
-- Every region's information button opens versions, installation state, errors,
-  and local-only or fetch-if-missing boundary queries. Call details and records
-  can be copied; credentials are redacted.
+Choose a route mode and vehicle above the map. **Auto** uses the SDK's smart
+policy. **Offline** needs downloaded data covering the trip and disables
+online place search and optimization. The result shows the actual source.
+Tap an alternative on the map or select its duration. Under **Route options**
+→ **Road information**, select the toll fields for online Flexible routing.
+The summary below the map shows the selected route’s returned toll estimate,
+tolled distance and location count. Tap the toll row to see the names and
+coordinates of any reported locations. Open **Details & steps**
+for restrictions, road information, tolls and instructions. Choose **Preview**
+to inspect the route or **Simulate** to open native full-screen navigation.
+For full-screen GPS guidance, turn off **Simulate navigation** under
+**Navigation view style** and tap **Start**. Android requires location
+permission when starting guidance, including simulation. Planning routes and
+previewing them work without this permission.
 
-Shutdown is process-wide. Close navigation first. Leaving the manager only
-releases its own subscription/session and does not cancel SDK downloads.
+On TomTom, downloaded regions with local boundary data are highlighted in
+blue by default. Tap the map icon between **Map style** and **My location**
+to hide or show them. This also updates **Online & offline** →
+**Show downloaded regions** and saves your choice.
+
+Open **Settings** and select **Apply** to save changes locally.
+
+- **Route options** controls Fast or Flexible routing, shortest or fastest
+  routes, alternatives, access, borders, avoidances, departure, emissions,
+  restriction policies, road information and geometry. Settings that require
+  online Flexible routing are omitted from offline-only requests.
+- **Vehicle dimensions** contains default truck routing, saved truck profiles,
+  dimensions, weight, axles, hazardous materials and preferred truck types.
+- **Online & offline** controls the tile server, route mode, download network
+  and region overlays. MapTiler is online only. Select TomTom to download
+  maps and navigate offline. Switching back to TomTom restores the selected
+  route mode. Changing the offline
+  data source requires confirming an engine restart and interrupts downloads.
+- Configure distance units, instruction language, navigation theme, map
+  appearance and route lines. Android also provides the native navigation
+  style, route line and developer screens.
+- **Developer options** shows request results, redacted in-memory call history
+  and offline diagnostics. Optional CSV recording saves navigation and
+  location data on the device. **API settings** changes the SDK key and
+  endpoints for the current session. Use only trusted HTTPS endpoints.
+
+## Offline maps management
+
+Open **Offline maps management** from the home screen or the download button
+on **Full Navigation**. Choose a country in **Regions**. Expand a group,
+tap a region to preview its boundary, or check several regions to download.
+**Around Area** uses the map center and radius. **Along Route** requests an
+online car route between the selected places. Both tabs search the selected
+country using the example's native `example/offline_discovery` channel.
+Enter a place name or a `latitude, longitude` pair, choose a point on the map,
+or grant location permission to use **Your location**.
+Use **Downloads** to monitor map and routing data or manage an existing download.
+
+## Testing Full Navigation
+
+See the [Full Navigation regression cases](FULL_NAVIGATION_TEST_CASES.md)
+for setup, test data, platform-specific checks and expected results.
+
+Run the planner tests without credentials. The device test applies the
+offline policy, submits a multi-stop request through the real native bridge
+and checks the expected missing-engine response before initialization.
+
+```sh
+flutter test test/full_navigation_test.dart
+flutter test integration_test/full_navigation_device_test.dart -d <device-id>
+```
+
+To exercise the real planner, use a Wi-Fi connection and an ignored local
+configuration file with a valid `ACCESS_KEY`. The live test requests a route
+in Lexington, Virginia, installs region 6148 if absent, switches to
+`offlineOnly` and checks the remaining distance using a test-only embedded
+view. The planner uses native full-screen guidance, whose progress is not
+exposed to Dart.
+On Android, allow location access when prompted. The test skips without a key,
+leaves existing complete downloads intact and refuses to replace a partial
+download. The test does not change device connectivity.
+
+```sh
+flutter test integration_test/full_navigation_live_test.dart \
+  --dart-define-from-file=offline_test_config.local.json -d <device-id>
+```
 
 ## Physical-device acceptance
 

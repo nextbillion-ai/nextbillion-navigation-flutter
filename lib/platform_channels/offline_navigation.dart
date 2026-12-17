@@ -49,6 +49,8 @@ class OfflineNavigation {
       OfflineCountryCatalog.fromMap(_offlineMap(await _methods
           .invokeMethod<dynamic>('listCountries', {'force': force})));
 
+  /// Whether the active tile server supports regional map downloads.
+  /// MapTiler is online only. Use [WellKnownTileServer.nbTomtom] for offline maps.
   Future<bool> isMapDownloadSupported() async =>
       await _methods.invokeMethod<bool>('isMapDownloadSupported') ?? false;
 

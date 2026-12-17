@@ -4,8 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Read toll distance, estimated charges and toll locations through
+  `DirectionsRoute.toll`. The **Truck Route & Tolls** example demonstrates
+  these fields alongside truck route segments.
+
 ### Fixed
 
+- Honor `altCount` on iOS and return the effective alternative count in route options.
 - Validate nonempty `approaches` when fetching routes. Supply one entry per
   intermediate waypoint and one for the destination. Android continues to
   accept legacy lists that include the origin. Other length mismatches now

@@ -294,6 +294,27 @@ struct NavigationRegressionTests {
         }
         print("PASS: approaches apply to intermediate stops and destination in order, excluding the origin")
 
+        for count in 0...3 {
+            let input = Convert.convertRouteRequestParams(arguments: """
+            {"origin":[-77.1,38.8],"destination":[-77.2,38.9],"alternatives":\(count > 0),"altCount":\(count)}
+            """)!
+            precondition(input.includesAlternativeRoutes == (count > 0))
+            precondition(input.alternativeCount == (count == 0 ? options.alternativeCount : count))
+            let output = codec.decode(codec.encode(Convert.convertRouteOptionsToMap(routeOptions: input))) as! [String: Any]
+            precondition(output["alternatives"] as? Bool == (count > 0))
+            precondition(output["altCount"] as? Int == count)
+        }
+        for count: Any? in [nil, NSNull(), -1, 4] {
+            var request: [String: Any] = [
+                "origin": [-77.1, 38.8], "destination": [-77.2, 38.9], "alternatives": true
+            ]
+            request["altCount"] = count
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+            let input = Convert.convertRouteRequestParams(arguments: text)!
+            precondition(input.includesAlternativeRoutes && input.alternativeCount == options.alternativeCount)
+        }
+        print("PASS: alternative counts round-trip through Flutter and preserve the SDK default when unset or invalid")
+
         for name in ["fast", "none", "flexible"] {
             let text = "{\"origin\":[-120.2,38.5],\"destination\":[-120.95,40.7],\"option\":\"\(name)\"}"
             let input = Convert.convertRouteRequestParams(arguments: text)!

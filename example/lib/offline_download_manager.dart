@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'offline_diagnostics.dart';
+import 'offline_region_list.dart';
 import 'offline_test_store.dart';
+import 'offline_source_dialog.dart';
 
 /// A map-free download screen. All data operations use Navigation SDK APIs.
 class OfflineDownloadManager extends StatefulWidget {
@@ -722,7 +723,7 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
       final selected = await showDialog<Map<String, dynamic>>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _OfflineSourceDialog(initial: saved, store: _store),
+        builder: (_) => OfflineSourceDialog(initial: saved, store: _store),
       );
       if (mounted && selected != null) {
         setState(() => _source = offlineDebugJson(selected));
@@ -1044,13 +1045,25 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
                     ))
                   ],
             body: TabBarView(controller: _tabs, children: [
-              _regionList(
-                  _filter(_catalog.keys),
-                  'available',
-                  _loadingCatalog
-                      ? 'Loading region catalog…'
-                      : 'No Available Regions',
-                  'Choose another country or reload the catalog.'),
+              if (_catalog.isEmpty)
+                _regionList(
+                    const [],
+                    'available',
+                    _loadingCatalog
+                        ? 'Loading region catalog…'
+                        : 'No Available Regions',
+                    'Choose another country or reload the catalog.')
+              else
+                RefreshIndicator(
+                  onRefresh: _refreshLocal,
+                  child: OfflineRegionList(
+                    key: const PageStorageKey('available'),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                    regions: _catalog,
+                    query: _search.text,
+                    regionBuilder: (region) => _regionCard(region.regionId),
+                  ),
+                ),
               _regionList(_filter(_taskIds), 'tasks', 'No Download Tasks',
                   'Select a region in Available, or add a task by region ID.'),
               _regionList(
@@ -1230,73 +1243,6 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
     _country.dispose();
     _search.dispose();
     _regionId.dispose();
-    super.dispose();
-  }
-}
-
-class _OfflineSourceDialog extends StatefulWidget {
-  const _OfflineSourceDialog({required this.initial, required this.store});
-  final Map<String, dynamic> initial;
-  final OfflineTestStore store;
-  @override
-  State<_OfflineSourceDialog> createState() => _OfflineSourceDialogState();
-}
-
-class _OfflineSourceDialogState extends State<_OfflineSourceDialog> {
-  late final _controller = TextEditingController(
-      text: const JsonEncoder.withIndent('  ').convert(widget.initial));
-  String? _error;
-  bool _saving = false;
-
-  Future<void> _save() async {
-    if (_saving) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final json =
-          Map<String, dynamic>.from(jsonDecode(_controller.text) as Map);
-      OfflineTestStore.configurationFromJson(json);
-      await widget.store.write('data-source', json);
-      if (mounted) Navigator.pop(context, json);
-    } catch (error) {
-      if (mounted) setState(() => _error = redactOfflineText(error.toString()));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-        canPop: !_saving,
-        child: AlertDialog(
-          title: const Text('Offline Data Source'),
-          content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text(
-                'Default: {"kind":"default"}\nLatest: {"kind":"latest","latestUrl":"https://host/latest.json"}\nFixed: {"kind":"fixed","dataRootUrl":"https://host/data/","ambientVersion":"version"}\nUse a valid source supplied by your data provider. Initialize after saving. All offline example screens use this setting.'),
-            TextField(
-                controller: _controller,
-                enabled: !_saving,
-                minLines: 5,
-                maxLines: 12,
-                decoration: InputDecoration(
-                    labelText: 'Source JSON', errorText: _error)),
-          ])),
-          actions: [
-            TextButton(
-                onPressed: _saving ? null : () => Navigator.pop(context),
-                child: const Text('Back')),
-            FilledButton(
-                onPressed: _saving ? null : _save, child: const Text('Save')),
-          ],
-        ),
-      );
-
-  @override
-  void dispose() {
-    _controller.dispose();
     super.dispose();
   }
 }

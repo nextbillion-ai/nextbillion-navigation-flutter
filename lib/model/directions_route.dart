@@ -84,6 +84,13 @@ class DirectionsRoute {
   String? voiceLanguage;
   List<CongestionLevel>? congestion;
   Map<String, dynamic>? roadInfo;
+
+  /// A typed snapshot of the toll fields in [roadInfo], or null if absent.
+  ///
+  /// Read again after editing [roadInfo]. The native JSON and cached routes
+  /// continue to store these fields only under `road_info`.
+  RouteToll? get toll => RouteToll._fromRoadInfo(roadInfo);
+
   List<RouteRestrictionViolation>? restrictionViolations;
 
   DirectionsRoute({
