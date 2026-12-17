@@ -263,6 +263,21 @@ struct NavigationRegressionTests {
         }
         print("PASS: nonfinite durations never reach Foundation formatting or native symbol rendering")
 
+        for approaches in [[], ["curb", "unrestricted", "curb"]] {
+            let request: [String: Any] = [
+                "origin": [-77.1, 38.8], "destination": [-77.2, 38.9],
+                "waypoints": [[-77.12, 38.82], [-77.14, 38.84]],
+                "approaches": approaches
+            ]
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+            let input = Convert.convertRouteRequestParams(arguments: text)!
+            let expected = approaches.isEmpty ? [true, true, true, true] : [true, false, true, false]
+            precondition(input.waypoints.map { $0.allowsArrivingOnOppositeSide } == expected)
+            let output = Convert.convertRouteOptionsToMap(routeOptions: input)
+            precondition((output["approaches"] as? [String] ?? []) == approaches)
+        }
+        print("PASS: approaches apply to intermediate stops and destination in order, excluding the origin")
+
         for name in ["fast", "none", "flexible"] {
             let text = "{\"origin\":[-120.2,38.5],\"destination\":[-120.95,40.7],\"option\":\"\(name)\"}"
             let input = Convert.convertRouteRequestParams(arguments: text)!

@@ -26,6 +26,16 @@ void main() {
         SupportedUnits.imperial);
   });
 
+  test('editor preserves skipped approaches and rejects unknown sides', () {
+    final input = offlineRoutePreset('N4');
+    input['approaches'] = [null, 'curb'];
+    expect(parseOfflineRouteRequest(jsonEncode(input)).approaches,
+        [SupportedApproaches.unrestricted, SupportedApproaches.curb]);
+    input['approaches'] = ['bad', 'curb'];
+    expect(() => parseOfflineRouteRequest(jsonEncode(input)),
+        throwsFormatException);
+  });
+
   test('cache removes nested credentials without changing geometry or options',
       () {
     final safe = OfflineTestStore.withoutCredentials({

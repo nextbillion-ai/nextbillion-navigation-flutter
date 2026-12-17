@@ -144,17 +144,14 @@ class RouteRequestParams {
   /// [SupportedHazmatType.harmfulToWater]
   List<SupportedHazmatType>? hazmatType;
 
-  /// Indicates from which side of the road to approach a waypoint.
-  /// Accepts [SupportedApproaches.unrestricted] (default) or
-  /// [SupportedApproaches.curb].
-  /// If set to [SupportedApproaches.unrestricted], the route can approach waypoints
-  /// from either side of the road.
-  /// If set to [SupportedApproaches.curb], the route will be returned so that on
-  /// arrival, the waypoint will be found on the side that corresponds with the driving_side of the
-  /// region in which the returned route is located.
-  /// If provided, the list of approaches must be the same length as the list of waypoints.
+  /// Arrival side for each intermediate waypoint, followed by [destination].
+  /// Exclude [origin]. For N intermediate [waypoints], supply N + 1 entries.
+  /// Omit this field or pass null or an empty list to leave all stops unrestricted.
   ///
-  /// @return a string representing approaches for each waypoint
+  /// [SupportedApproaches.curb] requests arrival on the local driving side.
+  /// Use [SupportedApproaches.unrestricted] for stops without a restriction.
+  /// With one intermediate stop, use `[SupportedApproaches.unrestricted,
+  /// SupportedApproaches.curb]` to restrict only the destination.
   List<SupportedApproaches>? approaches;
 
   /// Specify if crossing an international border is expected for operations near border areas.
@@ -273,6 +270,39 @@ class RouteRequestParams {
           'truckSize must have exactly 3 values [height, width, length] and must not exceed: height=1000 cm, width=5000 cm, length=5000 cm when mode is truck',
         );
 
+  // Validate at dispatch because callers can edit waypoints and approaches
+  // independently, including after restoring a cached route.
+  void _validateApproaches() {
+    final count = approaches?.length ?? 0;
+    if (count == 0) return;
+    final arrivals = (waypoints?.length ?? 0) + 1;
+    if (count == arrivals) return;
+    // Existing Android offline callers may supply an extra origin entry.
+    // Preserve that list verbatim. Never pad requests that may go online.
+    if (Platform.isAndroid && count == arrivals + 1) return;
+    throw ArgumentError.value(count, 'approaches.length',
+        'Expected $arrivals entries (one per waypoint plus the destination)');
+  }
+
+  static List<SupportedApproaches> _parseApproaches(Object? value) {
+    if (value == null) return [];
+    if (value is! List) {
+      throw const FormatException('approaches must be an array');
+    }
+    return List.generate(value.length, (index) {
+      final item = value[index];
+      // A skipped arrival still occupies a position in the list.
+      if (item == null || item == '') return SupportedApproaches.unrestricted;
+      final approach =
+          item is String ? SupportedApproaches.fromValue(item) : null;
+      if (approach == null) {
+        throw FormatException(
+            'approaches[$index] must be curb, unrestricted, null or empty');
+      }
+      return approach;
+    });
+  }
+
   factory RouteRequestParams.fromJson(Map<String, dynamic> map) {
     if (map.isEmpty) {
       throw ArgumentError('RouteRequestParams cannot be empty. Received: $map');
@@ -336,11 +366,7 @@ class RouteRequestParams {
               .whereType<SupportedHazmatType>()
               .toList() ??
           [],
-      approaches: (map['approaches'] as List<dynamic>?)
-              ?.map((x) => SupportedApproaches.fromValue(x as String?))
-              .whereType<SupportedApproaches>()
-              .toList() ??
-          [],
+      approaches: _parseApproaches(map['approaches']),
       crossBorder: map['crossBorder'] as bool?,
       truckAxleLoad: (map['truckAxleLoad'] as num?)?.toDouble(),
       truckAxleCount: (map['truckAxleCount'] as num?)?.toInt(),
