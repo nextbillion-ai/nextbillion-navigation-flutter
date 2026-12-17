@@ -282,8 +282,14 @@ enum SupportedRoadInfo {
 
   /// Include truck route information in the route response.
   truckRoute,
+
+  /// Request the distance on tolled roads in meters.
   tollDistance,
+
+  /// Request an estimated toll range and currency.
   tollCost,
+
+  /// Request toll names and locations.
   tollInfo;
 
   static SupportedRoadInfo? fromValue(String? s) => switch (s) {

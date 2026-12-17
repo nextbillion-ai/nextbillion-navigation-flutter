@@ -187,6 +187,11 @@ class RouteRequestParams {
   /// **Allowed Values:**
   /// - [SupportedRoadInfo.maxSpeed] - Include speed limit information
   /// - [SupportedRoadInfo.truckRoute] - Include truck route information
+  /// - [SupportedRoadInfo.tollDistance] - Distance on tolled roads in meters
+  /// - [SupportedRoadInfo.tollCost] - Estimated minimum and maximum charges
+  /// - [SupportedRoadInfo.tollInfo] - Toll names and locations
+  ///
+  /// Read toll results from [DirectionsRoute.toll] on each returned route.
   ///
   /// Multiple values can be specified simultaneously.
   /// Defaults to [[SupportedRoadInfo.maxSpeed]] if not explicitly set.

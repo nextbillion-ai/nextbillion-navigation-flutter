@@ -4,7 +4,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'offline_diagnostics.dart';
-import 'offline_download_manager.dart';
+import 'offline_maps_page.dart';
+import 'offline_region_list.dart';
 import 'offline_test_store.dart';
 
 /// Mounts the map immediately; offline initialization/downloads run separately.
@@ -35,7 +36,7 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
   bool _simulate = true;
   String _message = 'Preparing offline navigation…';
   NavigationRouteMode _mode = NavigationRouteMode.offlineOnly;
-  OfflineNavigationRegions? _catalog;
+  Map<int, OfflineNavigationRegion> _catalog = {};
   List<OfflineInstalledMapRegion> _installed = [];
   Map<int, OfflineRegionProgress> _progress = {};
   OfflineMapPreviewStatus? _preview;
@@ -134,7 +135,7 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
       final catalog = await _offline.fetchRegions(country: country);
       if (!mounted) return;
       setState(() {
-        _catalog = catalog;
+        _catalog = {for (final row in catalog.regions) row.regionId: row};
       });
       _show([catalog.routingError, catalog.mapError, catalog.installedMapError]
               .whereType<String>()
@@ -299,17 +300,11 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
 
   @override
   Widget build(BuildContext context) {
-    final filter = _search.text.trim().toLowerCase();
-    final regions = (_catalog?.regions ?? [])
-        .where((row) =>
-            row.name.toLowerCase().contains(filter) ||
-            '${row.regionId}'.contains(filter))
-        .toList();
     return Scaffold(
       appBar:
           AppBar(title: const Text(OfflineNavigationExample.title), actions: [
         IconButton(
-            tooltip: OfflineDownloadManager.title,
+            tooltip: OfflineMapsPage.title,
             icon: const Icon(Icons.download_for_offline_outlined),
             onPressed: !_ready
                 ? null
@@ -322,7 +317,8 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
                       }
                       if (!context.mounted) return;
                       await Navigator.of(context).push<void>(MaterialPageRoute(
-                          builder: (_) => const OfflineDownloadManager()));
+                          builder: (_) =>
+                              OfflineMapsPage(store: widget.store)));
                       if (!mounted || !_ready) return;
                       final newPageId = await _offline.beginDownloadPage();
                       if (!mounted) {
@@ -359,18 +355,16 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
               onMapClick: _selectPoint,
             )),
         Expanded(
-            child: ListView.builder(
-          itemCount: regions.length + 1,
-          itemBuilder: (context, index) {
-            if (index > 0) {
-              final region = regions[index - 1];
-              return ListTile(
-                title: Text(region.name),
-                subtitle: Text(
-                    '${region.regionId} · routing ${region.routingInstalled ? "installed" : "${region.routingSizeBytes ?? 0} bytes"} · map ${region.mapSizeBytes ?? 0} bytes'),
-                trailing: _controls(region.regionId),
-              );
-            }
+            child: OfflineRegionList(
+          regions: _catalog,
+          query: _search.text,
+          regionBuilder: (region) => ListTile(
+            title: Text(region.name),
+            subtitle: Text(
+                '${region.regionId} · routing ${region.routingInstalled ? "installed" : "${region.routingSizeBytes ?? 0} bytes"} · map ${region.mapSizeBytes ?? 0} bytes'),
+            trailing: _controls(region.regionId),
+          ),
+          headerBuilder: (context) {
             return Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
@@ -493,7 +487,7 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
                         controller: _search,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
-                            labelText: 'Filter name or region ID')),
+                            labelText: 'Filter by name, area, or region ID')),
                   ],
                 ));
           },

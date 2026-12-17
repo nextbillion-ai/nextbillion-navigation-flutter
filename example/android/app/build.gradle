@@ -73,5 +73,8 @@ flutter {
 }
 
 dependencies {
+    // Only the example needs the native style and developer screens.
+    implementation 'ai.nextbillion:nb-navigation-developer:3.2.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.android.support:multidex:1.0.3'
 }

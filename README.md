@@ -97,7 +97,8 @@ download queues, catalog caching, and routing fallback.
 
 Initialize the account normally and create your map immediately. Start offline
 setup asynchronously; map creation must not wait for catalog downloads or preview
-resources. Regional map downloads currently require the TomTom tile server.
+resources. MapTiler (`WellKnownTileServer.nbMapTiler`) is online only. Use
+TomTom (`WellKnownTileServer.nbTomtom`) for map downloads and offline navigation.
 
 ```dart
 final offline = NBNavigation.offline;
@@ -159,8 +160,8 @@ in `SupportedRoadInfo`. Axle count is separate from the three truck dimensions.
 The native SDK decides which options a provider supports: emission classes and
 the restriction policy are online Flexible API settings and are omitted offline.
 Offline cargo classes use the native engine's cargo-to-map-tag mapping. Use
-`polyline6` for offline-capable routes. Toll response data remains in `roadInfo`;
-service restriction records are available through `route.restrictionViolations`
+`polyline6` for offline-capable routes. Read toll data through `route.toll` or
+the original `route.roadInfo` map. Service restriction records are available through `route.restrictionViolations`
 or `response.errorDetails['restrictionViolations']` on failure. Cached routes and
 iOS fused reroutes preserve these fields and the request parameters.
 
@@ -243,40 +244,26 @@ only after navigation and download pages are closed. This plugin does not instal
 an Android foreground download service or promise persistent iOS background
 downloads. Downloads should be exercised in the foreground and resumed as needed.
 
-Open **Offline Downloads** from the example home screen to test downloads independently
-of map rendering and navigation. The same page is available from the download
-button on **Offline Navigation**. It needs no location permission and preserves
-the current routing mode when changing the download network policy.
+Open **Offline maps management** from the example home screen or the download
+button on **Full Navigation**. Choose a country in **Regions**, expand an
+area or search by name or ID, then tap a region to preview its boundary or
+select multiple regions to download. **Around Area** searches within 5–100 km
+of the map center. **Along Route** uses an online car route for discovery
+without changing the navigation routing mode. Both searches use the country
+selected in **Regions**. **Downloads** shows map and routing progress separately.
+Only **Your location** asks for location permission on the management screen.
 
-The manager has separate available-region, task, and installed-data tabs, country
-and name/ID filtering, manual region-ID entry, routing-tile and map-byte progress,
-pause/resume/cancel/delete controls, preview probes, engine diagnostics, and recent
-operation results. Deletion asks for confirmation. It restores local data before
-loading the online catalog, so a failed catalog request does not hide installed
-packages. Closing the page releases only its own session and progress listener.
+Open **Full Navigation Experience Example** to plan a trip. Choose a start
+and destination by searching, entering coordinates or long pressing the map.
+**Edit stops** supports adding and reordering waypoints, curb arrivals,
+coordinate import and online stop optimization. Set the route mode to
+**Offline** after downloading the regions for the trip. **Auto**, **Online**,
+**Prefer online** and **Prefer offline** are also available. The result shows
+the actual route source. Choose a route before starting guidance.
 
-The Diagnostics tab can save a default, Latest, or fixed-version data source
-after the engine is shut down. The selection is stored in app-private storage
-and used by all three offline example screens on their next initialization.
-Changing the source does not delete previously downloaded regions.
-
-**Offline Route Lab** provides editable request JSON and N1–N14 plus truck-field
-presets without requiring a map or location permission for route requests.
-Coordinates use `[longitude, latitude]`. Choose a routing mode, calculate a
-route, inspect the actual source and native error details, select alternatives,
-and launch full-screen, preview, or embedded navigation. Location permission is
-requested when launching navigation. The presets require matching downloaded
-regions for offline routing; they do not prove restriction enforcement without
-a known road fixture.
-
-Use **Save Route Cache**, terminate the app, reopen the lab, initialize the
-engine, and choose **Restore Route Cache** to verify process recovery. The page
-shows saved and current process IDs and labels the cached source as historical.
-Restoring a cache does not perform a route request or prove a fresh offline
-route calculation. Cached route JSON removes credentials and preserves native
-guidance metadata. **Verify JSON Round-trip** checks structural preservation;
-**Export Report** copies a redacted report and saves it in app-private storage.
-Reports redact credential fields and URLs; launchable caches remove credentials.
+Open **Settings** for request parameters, truck profiles, navigation display,
+download policy, regional coverage, offline data sources and diagnostics.
+See the [example guide](example/README.md#full-navigation) for details.
 
 Launch the example with a valid key:
 
@@ -285,8 +272,8 @@ cd example
 flutter run --dart-define=ACCESS_KEY=YOUR_ACCESS_KEY
 ```
 
-The **Offline Navigation** screen includes route source display and both
-navigation presentations.
+**Full Navigation** supports route preview and native full-screen navigation.
+For embedded guidance, open **Launch Embedded NavigationView**.
 Acceptance should include: online preparation, disconnected restart, offline map
 display and routing, deviation/rerouting, missing regional data, partial failures,
 and recovery when connectivity returns. Offline speech also depends on an
@@ -571,6 +558,44 @@ Fetch route with requestParams using NBNavigation.fetchRoute(), and obtain the r
   ```
    navNextBillionMap.toggleDurationSymbolVisibilityWith(visible);
   ```
+
+### Truck routes and tolls
+
+Open **Truck Route & Tolls** in the example app to select the road information
+to request. Use online Flexible routing for toll details. Each returned route
+has its own estimate and list of toll locations.
+
+```dart
+final response = await NBNavigation.fetchRoute(RouteRequestParams(
+  origin: const LatLng(40.7357, -74.1724),
+  destination: const LatLng(40.4862, -74.4518),
+  mode: ValidModes.truck,
+  option: SupportedOption.flexible,
+  truckAxleCount: 2,
+  truckWeight: 3500,
+  roadInfo: const [
+    SupportedRoadInfo.truckRoute,
+    SupportedRoadInfo.tollDistance,
+    SupportedRoadInfo.tollCost,
+    SupportedRoadInfo.tollInfo,
+  ],
+));
+
+for (final route in response.directionsRoutes) {
+  final toll = route.toll;
+  final meters = toll?.tollDistance;
+  final minimum = toll?.tollCost?.minimumTollCost;
+  final maximum = toll?.tollCost?.maximumTollCost;
+  final currency = toll?.tollCost?.currency;
+  final locations = toll?.tollInfo;
+  final truckSegments = route.roadInfo?['truck_route'];
+}
+```
+
+Missing toll fields remain null. A reported zero and an empty list are
+preserved. Each `TollInfo` provides a name, latitude and longitude when
+available. Coordinates may represent a toll zone. Cached routes continue
+to store the original fields under `road_info`.
 
 ## Start navigation
 We provide two ways to start navigation: `NavigationLauncherConfig` and `NBNavigationView` to launch the navigation UI.

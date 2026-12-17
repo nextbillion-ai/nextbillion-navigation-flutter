@@ -29,6 +29,7 @@ part 'model/route_request_params.dart';
 part 'model/route_request_params_constants.dart';
 part 'model/route_response.dart';
 part 'model/route_step.dart';
+part 'model/route_toll.dart';
 part 'model/waypoint.dart';
 part 'navigation/nb_navigation_constants.dart';
 part 'navigation/nb_navigation_map.dart';
