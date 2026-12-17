@@ -34,6 +34,41 @@ void main() {
       expect(navNextBillionMap, isNotNull);
     });
 
+    test('offline precision positions both route line and duration symbol',
+        () async {
+      flutter_test.TestWidgetsFlutterBinding.ensureInitialized();
+      final platform = MockNBNavigationPlatform();
+      NBNavigation.setNBNavigationPlatform(platform);
+      addTearDown(() =>
+          NBNavigation.setNBNavigationPlatform(NBNavigationPlatform.instance));
+      final json =
+          jsonDecode(await File('test/navigation/route.json').readAsString())
+              as Map<String, dynamic>;
+      final route = DirectionsRoute.fromJson({
+        ...json,
+        'geometry': '_izlhA~rlgdF_{geC~ywl@',
+        'geometry_precision': 6,
+        'routeOptions': {
+          'origin': [-120.2, 38.5],
+          'destination': [-120.95, 40.7],
+          'geometry': 'polyline',
+        },
+      });
+      when(platform.captureRouteDurationSymbol(route, true))
+          .thenAnswer((_) async => null);
+      await navNextBillionMap.drawRoute([route]);
+      final line = navNextBillionMap.routeLines.single;
+      expect(line.first.latitude, closeTo(38.5, 1e-6));
+      expect(line.first.longitude, closeTo(-120.2, 1e-6));
+      final source = verify(mockMapController.setGeoJsonSource(
+              routeDurationSourceId, captureAny))
+          .captured
+          .last as Map;
+      final symbol = (source['features'] as List).single as Map;
+      expect((symbol['geometry'] as Map)['coordinates'],
+          [closeTo(-120.95, 1e-6), closeTo(40.7, 1e-6)]);
+    });
+
     test(
         'style reloads replace owned listeners and disposal preserves other listeners',
         () async {

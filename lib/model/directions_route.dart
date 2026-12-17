@@ -58,6 +58,23 @@ class DirectionsRoute {
   num? distance;
   num? duration;
   String? geometry;
+
+  /// Actual decimal places in the encoded route and steps, when reported by
+  /// the SDK. Offline routes may use six even when five were requested.
+  int? geometryPrecision;
+
+  /// Precision to pass to [decode], including for legacy cached routes.
+  int get effectiveGeometryPrecision =>
+      _validPrecision(geometryPrecision) ??
+      (routeOptions?.geometry == SupportedGeometry.polyline
+          ? precision
+          : precision6);
+
+  static int? _validPrecision(Object? value) =>
+      value is num && (value == precision || value == precision6)
+          ? value.toInt()
+          : null;
+
   List<Leg> legs;
   String? routeIndex;
   RouteRequestParams? routeOptions;
@@ -80,6 +97,7 @@ class DirectionsRoute {
     this.distance,
     this.duration,
     this.geometry,
+    this.geometryPrecision,
     required this.legs,
     this.routeIndex,
     this.routeOptions,
@@ -93,37 +111,12 @@ class DirectionsRoute {
   });
 
   factory DirectionsRoute.fromJson(Map<String, dynamic> map) {
-    return DirectionsRoute(
-      distance: map['distance'] as num?,
-      duration: map['duration'] as num?,
-      geometry: map['geometry'] as String?,
-      legs: (map['legs'] as List?)
-              ?.whereType<Map<dynamic, dynamic>>() // Filter only valid maps
-              .map((leg) {
-            final Map<String, dynamic> convertedMap =
-                leg.cast<String, dynamic>();
-            return Leg.fromJson(convertedMap);
-          }).toList() ??
-          [],
-      routeIndex: map['routeIndex'] as String?,
-      routeOptions: map['routeOptions'] != null
-          ? RouteRequestParams.fromJson(
-              (map['routeOptions'] as Map).cast<String, dynamic>())
-          : throw ArgumentError('routeOptions cannot be null'),
-      weight: map['weight'] as num?,
-      countryCode: map['countryCode'] as String?,
-      weightName: map['weight_name'] as String?,
-      voiceLanguage: map['voiceLocale'] as String?,
-      congestion: (map['congestion'] as List<dynamic>?)
-              ?.map((level) => CongestionLevelExtension.fromValue(level as int))
-              .toList() ??
-          [],
-      roadInfo:
-          (map['road_info'] as Map<dynamic, dynamic>?)?.cast<String, dynamic>(),
-      restrictionViolations:
-          _restrictionViolations(map['restriction_violations']),
-    ).._nativeJson = _copyRouteMetadata(
-        map, ['legs', 'road_info', 'routeOptions', 'restriction_violations']);
+    final options = map['routeOptions'];
+    if (options == null) throw ArgumentError('routeOptions cannot be null');
+    return DirectionsRoute.fromJsonWithOption(
+      map,
+      RouteRequestParams.fromJson((options as Map).cast<String, dynamic>()),
+    );
   }
 
   factory DirectionsRoute.fromJsonWithOption(
@@ -132,6 +125,7 @@ class DirectionsRoute {
       distance: map['distance'] as num?,
       duration: map['duration'] as num?,
       geometry: map['geometry'] as String?,
+      geometryPrecision: _validPrecision(map['geometry_precision']),
       legs: (map['legs'] as List?)
               ?.whereType<Map<dynamic, dynamic>>() // Filter only valid maps
               .map((leg) {
@@ -154,8 +148,13 @@ class DirectionsRoute {
           (map['road_info'] as Map<dynamic, dynamic>?)?.cast<String, dynamic>(),
       restrictionViolations:
           _restrictionViolations(map['restriction_violations']),
-    ).._nativeJson = _copyRouteMetadata(
-        map, ['legs', 'road_info', 'routeOptions', 'restriction_violations']);
+    ).._nativeJson = _copyRouteMetadata(map, [
+        'legs',
+        'road_info',
+        'routeOptions',
+        'restriction_violations',
+        'geometry_precision'
+      ]);
   }
 
   Map<String, dynamic> toJson() {
@@ -163,6 +162,8 @@ class DirectionsRoute {
       'distance': distance,
       'duration': duration,
       'geometry': geometry,
+      if (_validPrecision(geometryPrecision) != null)
+        'geometry_precision': geometryPrecision,
       'legs': legs.map((x) => x.toJson()).toList(),
       'routeIndex': routeIndex,
       'routeOptions': routeOptions?.toJson(),

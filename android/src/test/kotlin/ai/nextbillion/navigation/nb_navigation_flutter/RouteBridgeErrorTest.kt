@@ -23,6 +23,20 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28], shadows = [RouteRequestAccountShadow::class])
 class RouteBridgeErrorTest {
+    @Test fun offlinePrecisionSurvivesCachedRelaunchWithoutChangingRequestGeometry() {
+        val params = RouteFetcherHandler.prepareRouteRequest(
+            """{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}"""
+        )
+        val offline = DirectionsRoute.builder().distance(1000.0).duration(100.0)
+            .routeOptions(params).geometry("_izlhA~rlgdF_{geC~ywl@").geometryPrecision(6).build()
+        val encoded = Convert.routeToJson(offline)
+        assertEquals(6, JSONObject(encoded).getInt("geometry_precision"))
+        val restored = Convert.navigationRoute(encoded)
+        assertEquals("polyline", restored.routeOptions()!!.geometry())
+        assertEquals(6, restored.precision())
+        assertEquals(offline.geometry(), restored.geometry())
+    }
+
     @Test fun newRoutingFieldsSurvivePublishedSdkModelsAndCachedRoutes() {
         val params = RouteFetcherHandler.prepareRouteRequest("""{"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"flexible","mode":"truck","truckAxleCount":6,"emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info"]}""")
         assertEquals(6, params.truckAxleCount())

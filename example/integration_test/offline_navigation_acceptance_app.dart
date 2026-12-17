@@ -270,7 +270,8 @@ class _AcceptanceState extends State<_AcceptancePage> {
             destination: end,
             geometry: SupportedGeometry.polyline6));
         if (original.directionsRoutes.isEmpty) continue;
-        final points = decode(original.directionsRoutes.first.geometry!, 6);
+        final route = original.directionsRoutes.first;
+        final points = decode(route.geometry!, route.effectiveGeometryPrecision);
         if (points.length < 2 ||
             !_inside(points, b) ||
             (original.directionsRoutes.first.distance ?? 0) < 700) {
@@ -290,7 +291,8 @@ class _AcceptanceState extends State<_AcceptancePage> {
               waypoints: [waypoint],
               geometry: SupportedGeometry.polyline6));
           if (detour.directionsRoutes.isEmpty) continue;
-          final shape = decode(detour.directionsRoutes.first.geometry!, 6);
+          final via = detour.directionsRoutes.first;
+          final shape = decode(via.geometry!, via.effectiveGeometryPrecision);
           if (!_inside(shape, b)) continue;
           final samples = _sample(shape, 20);
           final deviated =

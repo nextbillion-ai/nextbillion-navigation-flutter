@@ -4,6 +4,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 
 void main() {
+  test('explicit precision wins, missing or invalid precision uses the format',
+      () {
+    final options = RouteRequestParams(
+      origin: const LatLng(38.5, -120.2),
+      destination: const LatLng(40.7, -120.95),
+      geometry: SupportedGeometry.polyline6,
+    );
+    final route = DirectionsRoute.fromJsonWithOption(
+        {'geometry_precision': 5, 'legs': []}, options);
+    expect(route.effectiveGeometryPrecision, 5);
+    expect(route.toJson()['geometry_precision'], 5);
+    route.geometryPrecision = null;
+    expect(route.toJson(), isNot(contains('geometry_precision')));
+    expect(route.effectiveGeometryPrecision, 6);
+
+    options.geometry = SupportedGeometry.polyline;
+    for (final value in [null, 0, 7, 5.5, '6']) {
+      final legacy = DirectionsRoute.fromJson({
+        'routeOptions': options.toJson(),
+        if (value != null) 'geometry_precision': value,
+      });
+      expect(legacy.effectiveGeometryPrecision, 5);
+      expect(legacy.toJson(), isNot(contains('geometry_precision')));
+    }
+    expect(DirectionsRoute(legs: []).effectiveGeometryPrecision, 6);
+  });
+
   test('native lane banners, images and fractional bearings survive launching',
       () {
     // Use JSON text to exercise the actual runtime types received from native.

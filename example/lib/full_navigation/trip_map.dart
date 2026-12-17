@@ -187,11 +187,7 @@ class TripMapState extends State<TripMap> {
       if (!current()) return;
       final points = [
         for (final route in routes)
-          ...decode(
-              route.geometry!,
-              route.routeOptions?.geometry == SupportedGeometry.polyline
-                  ? precision
-                  : precision6)
+          ...decode(route.geometry!, route.effectiveGeometryPrecision)
       ];
       if (points.length < 2) return;
       await _map?.updateMyLocationTrackingMode(MyLocationTrackingMode.none);

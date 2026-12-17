@@ -65,40 +65,27 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
             ) ??
             {};
 
-    RouteRequestParams? requestParams;
-    if (routeRequest.isNotEmpty) {
-      requestParams = RouteRequestParams.fromJson({
-        ...routeRequest,
-        // Older Android bridges omitted the SDK's null fast-provider sentinel.
-        // Recover it from this request, without reinterpreting missing options
-        // in arbitrary persisted routes or retaining a mutable caller object.
-        if (routeRequest['option'] == null && requestedOption != null)
-          'option': requestedOption.description,
-      });
-    }
-
     final List<DirectionsRoute> routes = [];
-    if (routeJson.isNotEmpty) {
-      for (final json in routeJson) {
-        final Map<String, dynamic> routeMap =
-            jsonDecode(json) as Map<String, dynamic>;
-        DirectionsRoute route;
-        if (requestParams != null) {
-          route = DirectionsRoute.fromJsonWithOption(routeMap, requestParams);
-        } else {
-          final nativeOptions = routeMap['routeOptions'];
-          if (nativeOptions is Map &&
-              nativeOptions['option'] == null &&
-              requestedOption != null) {
-            routeMap['routeOptions'] = {
-              ...nativeOptions.cast<String, dynamic>(),
-              'option': requestedOption.description,
-            };
-          }
-          route = DirectionsRoute.fromJson(routeMap);
+    for (final json in routeJson) {
+      final routeMap = jsonDecode(json) as Map<String, dynamic>;
+      final nativeOptions = routeMap['routeOptions'];
+      // Older iOS bridges return the original request alongside routes whose
+      // offline geometry was encoded with a different format.
+      final format = nativeOptions is Map ? nativeOptions['geometry'] : null;
+      final options = {
+        if (routeRequest.isEmpty && nativeOptions is Map)
+          ...nativeOptions.cast<String, dynamic>(),
+        ...routeRequest,
+        if (format == 'polyline' || format == 'polyline6') 'geometry': format,
+      };
+      if (options.isNotEmpty) {
+        // Older Android bridges omitted the null fast-provider sentinel.
+        if (options['option'] == null && requestedOption != null) {
+          options['option'] = requestedOption.description;
         }
-        routes.add(route);
+        routeMap['routeOptions'] = options;
       }
+      routes.add(DirectionsRoute.fromJson(routeMap));
     }
     return DirectionsRouteResponse(
         directionsRoutes: routes,

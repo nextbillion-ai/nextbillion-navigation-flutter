@@ -271,7 +271,7 @@ class NavNextBillionMap implements NavigationMap {
       DirectionsRoute route, bool isPrimary) {
     final List<Map<String, dynamic>> routeCollectionFeatures = [];
     final List<LatLng> line =
-        decode(route.geometry ?? '', _getDecodePrecision(route.routeOptions));
+        decode(route.geometry ?? '', route.effectiveGeometryPrecision);
     routeLines.add(line);
     // LineOptions lineOptions = LineOptions(geometry: line);
     // Map<String, dynamic> geoJson = Line("routeLine", lineOptions).toGeoJson();
@@ -330,12 +330,6 @@ class NavNextBillionMap implements NavigationMap {
     }
 
     return congestionFeatures;
-  }
-
-  int _getDecodePrecision(RouteRequestParams? routeOptions) {
-    return routeOptions?.geometry == SupportedGeometry.polyline
-        ? precision
-        : precision6;
   }
 
   Future<void> _drawWayPoints() async {
@@ -480,7 +474,7 @@ class NavNextBillionMap implements NavigationMap {
       final DirectionsRoute route = _routes[i];
       final bool isPrimary = i == _primaryRouteIndex;
       final List<LatLng> line =
-          decode(route.geometry ?? '', _getDecodePrecision(route.routeOptions));
+          decode(route.geometry ?? '', route.effectiveGeometryPrecision);
       final LatLng centerPoint = line[line.length ~/ 2];
       final SymbolOptions durationSymbol = SymbolOptions(
           geometry: LatLng(centerPoint.latitude, centerPoint.longitude));
