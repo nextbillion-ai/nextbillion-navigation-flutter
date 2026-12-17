@@ -27,7 +27,23 @@ struct NavigationRegressionTests {
          "sub":{"components":[{"type":"lane","directions":["left","straight"],"active":true}]}}]}]}]}
         """
         let original = Convert.modifyRoute(routeOptions: options, routeJson: json)!
+        // The offline engine returns polyline6 even for a polyline request.
+        let offlineOptions = options.copy() as! NBNavRouteOptions
+        offlineOptions.shapeFormat = .polyline6
+        let offlineJson = json.replacingOccurrences(of: "_p~iF~ps|U_ulLnnqC", with: "_izlhA~rlgdF_{geC~ywl@")
+        let offline = Convert.modifyRoute(routeOptions: offlineOptions, routeJson: offlineJson)!
+        let cached = try NavigationRouteCodec.encode(offline)
+        let payload = Convert.jsonStringToDictionary(cached)
+        precondition(payload["geometry_precision"] as? Int == 6)
+        precondition((payload["routeOptions"] as? [String: Any])?["geometry"] as? String == "polyline6")
+        let restoredOffline = Convert.modifyRoute(routeOptions: options, routeJson: cached)!
+        precondition(options.shapeFormat == .polyline)
+        precondition(restoredOffline.routeOptions.shapeFormat == .polyline6)
+        precondition(restoredOffline.coordinates!.first!.latitude == 38.5)
+        precondition(abs(restoredOffline.legs[0].steps[0].coordinates!.last!.longitude + 120.95) < 1e-6)
+        print("PASS: cached offline route and step precision override the original request independently")
         let encoded = try NavigationRouteCodec.encode(original)
+        precondition(Convert.jsonStringToDictionary(encoded)["geometry_precision"] as? Int == 5)
         let decoded = Convert.modifyRoute(routeOptions: options, routeJson: encoded)!
         let step = decoded.legs[0].steps[0]
         let intersection = step.intersections![0]
