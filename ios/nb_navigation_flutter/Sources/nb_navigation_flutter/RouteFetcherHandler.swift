@@ -135,7 +135,7 @@ class RouteFetcherHandler: MethodChannelHandler {
                     result(NavigationBridgeError.routeResponse(error))
                     return
                 }
-                guard let routes, !routes.isEmpty else {
+                guard let routes, let first = routes.first else {
                     result(["message": "No routes returned", "errorCode": -1,
                             "errorDetails": ["code": "NO_ROUTES"]])
                     return
@@ -143,7 +143,7 @@ class RouteFetcherHandler: MethodChannelHandler {
                 do {
                     let serialized = try routes.map(NavigationRouteCodec.encode)
                     result(["routeResult": serialized,
-                            "routeOptions": Convert.convertRouteOptionsToMap(routeOptions: options),
+                            "routeOptions": Convert.convertRouteOptionsToMap(routeOptions: first.routeOptions),
                             "routeSource": source == .offline ? "offline" : "online"])
                 } catch {
                     result(FlutterError(code: "ROUTE_SERIALIZATION_FAILED", message: error.localizedDescription, details: nil))

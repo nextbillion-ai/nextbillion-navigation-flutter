@@ -356,7 +356,7 @@ class EmbeddedNavigationViewExampleState
     List<LatLng> multiPoints = [];
     for (var route in routes) {
       var routePoints =
-          decode(route.geometry ?? '', _getDecodePrecision(route.routeOptions));
+          decode(route.geometry ?? '', route.effectiveGeometryPrecision);
       multiPoints.addAll(routePoints);
     }
     if (multiPoints.isNotEmpty) {
@@ -364,12 +364,6 @@ class EmbeddedNavigationViewExampleState
       controller?.animateCamera(CameraUpdate.newLatLngBounds(latLngBounds,
           top: 50, left: 50, right: 50, bottom: 50));
     }
-  }
-
-  int _getDecodePrecision(RouteRequestParams? routeOptions) {
-    return routeOptions?.geometry == SupportedGeometry.polyline
-        ? precision
-        : precision6;
   }
 
   void clearRouteResult() async {

@@ -29,6 +29,67 @@ void main() {
       };
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('iOS route format overrides the shared request for each alternative',
+      () async {
+    final params = request()..geometry = SupportedGeometry.polyline;
+    messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+              'routeSource': 'offline',
+              'routeOptions': params.toJson(),
+              'routeResult': [
+                jsonEncode({
+                  'routeOptions': {'geometry': 'polyline6'},
+                  'geometry': '_izlhA~rlgdF_{geC~ywl@',
+                  'legs': [],
+                }),
+                jsonEncode({'geometry': '_p~iF~ps|U_ulLnnqC', 'legs': []}),
+              ],
+            });
+    final routes = (await navigation.fetchRoute(params)).directionsRoutes;
+    expect(routes.first.routeOptions!.geometry, SupportedGeometry.polyline6);
+    expect(routes.first.routeOptions!.option, SupportedOption.fast);
+    expect(routes.last.routeOptions!.geometry, SupportedGeometry.polyline);
+    expect(params.geometry, SupportedGeometry.polyline);
+    for (final route in routes) {
+      final restored = DirectionsRoute.fromJson(route.toJson());
+      final points =
+          decode(restored.geometry!, restored.effectiveGeometryPrecision);
+      expect(points.first.latitude, closeTo(38.5, 1e-6));
+      expect(points.last.longitude, closeTo(-120.95, 1e-6));
+    }
+  });
+
+  test('Android offline precision survives cache and launcher serialization',
+      () async {
+    final params = request()..geometry = SupportedGeometry.polyline;
+    messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+              'routeSource': 'offline',
+              'routeResult': [
+                jsonEncode({
+                  'routeOptions': params.toJson(),
+                  'geometry_precision': 6,
+                  'geometry': '_izlhA~rlgdF_{geC~ywl@',
+                  'legs': [],
+                }),
+              ],
+            });
+    final route = (await navigation.fetchRoute(params)).directionsRoutes.single;
+    final restored = DirectionsRoute.fromJson(
+        jsonDecode(jsonEncode(route)) as Map<String, dynamic>);
+    expect(restored.routeOptions!.geometry, SupportedGeometry.polyline);
+    expect(restored.geometryPrecision, 6);
+    expect(restored.effectiveGeometryPrecision, 6);
+    final config =
+        NavigationLauncherConfig(route: restored, routes: [restored]);
+    final launch = config.toJson();
+    for (final item in [launch['route'], ...launch['routes'] as List]) {
+      expect((jsonDecode(item as String) as Map)['geometry_precision'], 6);
+    }
+  });
+
   for (final root in [true, false]) {
     for (final value in ['fast', 'none', null]) {
       test('fast provider survives native option $value at root=$root',

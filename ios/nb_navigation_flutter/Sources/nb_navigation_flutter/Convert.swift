@@ -261,8 +261,24 @@ public class Convert {
         
     }
     
-    class func modifyRoute(routeOptions: NBNavRouteOptions, routeJson: String) -> Route? {
+    class func modifyRoute(routeOptions requested: NBNavRouteOptions, routeJson: String) -> Route? {
         let json = jsonStringToDictionary(routeJson)
+        // Cached routes can retain a five-decimal request while carrying
+        // six-decimal offline geometry. Never mutate the other alternatives.
+        let format: RouteShapeFormat
+        switch json["geometry_precision"] as? Int {
+        case 5: format = .polyline
+        case 6: format = .polyline6
+        default: format = requested.shapeFormat
+        }
+        let routeOptions: NBNavRouteOptions
+        if format == requested.shapeFormat {
+            routeOptions = requested
+        } else {
+            guard let copy = requested.copy() as? NBNavRouteOptions else { return nil }
+            copy.shapeFormat = format
+            routeOptions = copy
+        }
         // SDK 4.1.4 force-unwraps decoded root and step polylines. Validate the
         // complete payload before its initializer can reach those operations.
         guard routeOptions.waypoints.count >= 2,

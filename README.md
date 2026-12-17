@@ -158,8 +158,10 @@ Route requests support all thirteen `SupportedHazmatType` values, `truckAxleCoun
 in `SupportedRoadInfo`. Axle count is separate from the three truck dimensions.
 The native SDK decides which options a provider supports: emission classes and
 the restriction policy are online Flexible API settings and are omitted offline.
-Offline cargo classes use the native engine's cargo-to-map-tag mapping. Use
-`polyline6` for offline-capable routes. Toll response data remains in `roadInfo`;
+Offline cargo classes use the native engine's cargo-to-map-tag mapping.
+Offline routes can return `polyline6` even when the request specifies `polyline`.
+Use `route.effectiveGeometryPrecision` to decode both route and step geometry.
+Toll response data remains in `roadInfo` and
 service restriction records are available through `route.restrictionViolations`
 or `response.errorDetails['restrictionViolations']` on failure. Cached routes and
 iOS fused reroutes preserve these fields and the request parameters.
@@ -316,7 +318,33 @@ are `offline_download_device_test.dart` (real download/control/delete),
 `offline_route_lab_device_test.dart` (cache/export and 100 valid navigation
 sessions), `offline_demo_controls_device_test.dart` (data-source UI), and
 `pr70_review_device_test.dart` (N1–N14). Supply the matching test title with
-`--expected`; the route matrix accepts `--define REVIEW_ROUTE_ONLY=true`.
+`--expected`. The route matrix accepts `--define REVIEW_ROUTE_ONLY=true` for
+online-only checks.
+
+For N13 geometry regression, run this from `example` with a connected device.
+Android uses a separate `.pr70` application ID for this target. For an iPhone,
+use `--platform ios` on a test device without an installed copy of the example.
+`flutter drive` removes the app and its local data after the run.
+
+```sh
+python3 test_driver/run_device_regression.py \
+  --platform android --mode profile --device <device-id> \
+  --config /absolute/private-test-config.json \
+  --target integration_test/pr70_review_device_test.dart \
+  --expected 'PR70 native contracts and North America route matrix' \
+  --define REVIEW_CASES=N13-polyline,N13-polyline6 \
+  --define REVIEW_PRECISION_VIEWS=true
+```
+
+N13 checks online and offline route sources, both endpoints (within 50 m),
+and step geometry after a disk cache round trip. The view flag also draws
+the cached offline `polyline` result and checks that the first simulated
+navigation position is within 50 m of the route start. Android navigation
+requires location permission. To test drawing without starting navigation,
+replace `REVIEW_PRECISION_VIEWS=true` with `REVIEW_PRECISION_MAP=true`.
+Keep the device online for the control requests and the Falls Church download.
+The offline cases enforce `offlineOnly` and verify the SDK reports `offline`.
+
 Route fixtures are populated through the real editor controller to avoid
 on-device test keyboard-client changes; this does not certify every IME.
 Memory samples distinguish Android PSS from iOS RSS and sampled weak references.
@@ -512,17 +540,13 @@ Fetch route with requestParams using NBNavigation.fetchRoute(), and obtain the r
   void fitCameraToBounds(List<DirectionsRoute> routes) {
       List<LatLng> multiPoints = [];
       for (var route in routes) {
-         var routePoints = decode(route.geometry ?? '', _getDecodePrecision(route.routeOptions));
+         var routePoints = decode(route.geometry ?? '', route.effectiveGeometryPrecision);
          multiPoints.addAll(routePoints);
       }
       if (multiPoints.isNotEmpty) {
         var latLngBounds = LatLngBounds.fromMultiLatLng(multiPoints);
         controller?.animateCamera(CameraUpdate.newLatLngBounds(latLngBounds, top: 50, left: 50, right: 50, bottom: 50));
       }
-    }
-  
-    int _getDecodePrecision(RouteRequestParams? routeOptions) {
-      return routeOptions?.geometry == SupportedGeometry.polyline ? PRECISION : PRECISION_6;
     }
   ```
 

@@ -13,7 +13,6 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
 
@@ -59,10 +58,12 @@ def main():
                       example / ("build/app/outputs/flutter-apk/app-" + args.mode + ".apk"))
             run = subprocess.run([flutter, "drive", "--use-application-binary=" + str(binary), *common,
                                   "--driver=test_driver/integration_test.dart", "-d", args.device],
-                                 cwd=example, stdout=output, stderr=subprocess.STDOUT)
-        response = example / "build/integration_response_data.json"
+                                 cwd=example, stdout=output, stderr=subprocess.STDOUT,
+                                 env={**os.environ, "FLUTTER_TEST_OUTPUTS_DIR": str(report)})
+        # A launch failure must never pick up another device's last response.
+        response = report / "integration_response_data.json"
         if response.exists():
-            shutil.copyfile(response, report / "report.json")
+            response.rename(report / "report.json")
         text = (report / "device.log").read_text(errors="replace")
         validate_result(text, args.expected, run.returncode)
         (report / "result.json").write_text(json.dumps({"passed": True,

@@ -9,6 +9,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'package:nb_navigation_flutter_example/offline_diagnostics.dart';
 
+import 'geometry_precision_checks.dart';
+
 /// Real native SDK routing against the review's US coordinates. No mocked
 /// responses. Only data newly downloaded by this run is eligible for deletion.
 void main() {
@@ -22,28 +24,19 @@ void main() {
     final rows = <Map<String, dynamic>>[];
     final owned = <int>{};
     final failures = <String>[];
-    final limitations = <String>[];
     final latest = <int, OfflineRegionProgress>{};
     StreamSubscription<List<OfflineRegionProgress>>? progress;
     OfflineNavigationConfiguration? original;
     String? page;
     Future<void> record(
         String id, Future<Map<String, dynamic>> Function() action) async {
+      debugPrint('NB_REVIEW starting $id');
       final watch = Stopwatch()..start();
       try {
         rows.add({
           'id': id,
           'passed': true,
           ...await action(),
-          'elapsedMs': watch.elapsedMilliseconds
-        });
-      } on _NativeSdkLimitation catch (error) {
-        limitations.add(id);
-        rows.add({
-          'id': id,
-          'passed': false,
-          'status': 'known_native_limitation',
-          'response': error.response,
           'elapsedMs': watch.elapsedMilliseconds
         });
       } catch (error, stack) {
@@ -61,7 +54,7 @@ void main() {
         'platform': Platform.operatingSystem,
         'cases': rows,
         'failures': failures,
-        'nativeLimitations': limitations
+        'nativeLimitations': const <String>[]
       };
     }
 
@@ -117,11 +110,28 @@ void main() {
     };
     const selected = String.fromEnvironment('REVIEW_CASES');
     if (selected.isNotEmpty) {
-      scenarios.removeWhere((id, _) => !selected.split(',').contains(id));
+      final ids = selected.split(',').toSet();
+      expect(scenarios.keys, containsAll(ids), reason: 'Unknown REVIEW_CASES');
+      scenarios.removeWhere((id, _) => !ids.contains(id));
+    }
+    const views = bool.fromEnvironment('REVIEW_PRECISION_VIEWS');
+    const drawMap = views || bool.fromEnvironment('REVIEW_PRECISION_MAP');
+    if (drawMap) {
+      expect(routeOnly, isFalse, reason: 'N13 views need an offline route');
+      expect(scenarios, contains('N13-polyline'));
     }
     debugPrint(
-        'NB_REVIEW suite revision 2, selected cases: ${scenarios.keys.join(",")}');
+        'NB_REVIEW suite revision 3, selected cases: ${scenarios.keys.join(",")}');
     final online = <String, DirectionsRouteResponse>{};
+    DirectionsRoute? cachedPolyline;
+    double meters(LatLng a, LatLng b) {
+      final y = (a.latitude - b.latitude) * 111320;
+      final x = (a.longitude - b.longitude) *
+          111320 *
+          math.cos(a.latitude * math.pi / 180);
+      return math.sqrt(x * x + y * y);
+    }
+
     Future<Map<String, dynamic>> route(
         String id, RouteRequestParams params, NavigationRouteMode mode,
         {bool expectFailure = false}) async {
@@ -136,6 +146,9 @@ void main() {
         'message': response.message,
         'errorDetails': response.errorDetails,
         'count': response.directionsRoutes.length,
+        'geometryPrecisions': response.directionsRoutes
+            .map((r) => r.effectiveGeometryPrecision)
+            .toList(),
         'endpointOffsetsMeters': <List<double>>[],
         'roadNames': response.directionsRoutes.isEmpty
             ? <String>[]
@@ -168,14 +181,8 @@ void main() {
                 .take(4)
                 .toList()
       };
-      // Save the actual response before assertions, including SDK limitations.
+      // Save the actual response before assertions.
       rows.add({'id': '$id-response', ...data});
-      if (id == 'N13-polyline' &&
-          mode == NavigationRouteMode.offlineOnly &&
-          response.directionsRoutes.isEmpty &&
-          response.message?.contains('Invalid shape format') == true) {
-        throw _NativeSdkLimitation(data);
-      }
       if (expectFailure) {
         expect(response.directionsRoutes, isEmpty);
         expect(response.errorCode, isNonZero);
@@ -190,20 +197,9 @@ void main() {
           expect(value.distance, greaterThan(0));
           expect(value.duration, greaterThan(0));
           expect(value.routeOptions, isNotNull);
-          final points = decode(
-              value.geometry!,
-              value.routeOptions!.geometry == SupportedGeometry.polyline
-                  ? 5
-                  : 6);
+          final points =
+              decode(value.geometry!, value.effectiveGeometryPrecision);
           expect(points.length, greaterThan(1));
-          double meters(LatLng a, LatLng b) {
-            final y = (a.latitude - b.latitude) * 111320;
-            final x = (a.longitude - b.longitude) *
-                111320 *
-                math.cos(a.latitude * math.pi / 180);
-            return math.sqrt(x * x + y * y);
-          }
-
           final offsets = [
             meters(points.first, params.origin),
             meters(points.last, params.destination)
@@ -213,6 +209,14 @@ void main() {
           // supplied coordinates snap about 100 m to the nearest routable road.
           if (id == 'N1' || id == 'N2' || id.startsWith('N13')) {
             expect(offsets, everyElement(lessThan(50)));
+          }
+          if (id.startsWith('N13')) {
+            final offlineResult = mode == NavigationRouteMode.offlineOnly;
+            final precision = offlineResult || id == 'N13-polyline6' ? 6 : 5;
+            final cached = await checkN13Cache(value, precision, meters, data);
+            if (offlineResult && id == 'N13-polyline') {
+              cachedPolyline = cached;
+            }
           }
           final restored = DirectionsRoute.fromJson(
               jsonDecode(jsonEncode(value)) as Map<String, dynamic>);
@@ -275,15 +279,25 @@ void main() {
                 scenario.key, scenario.value, NavigationRouteMode.onlineOnly));
       }
       if (!routeOnly) {
-        await offline.initialize();
+        debugPrint('NB_REVIEW initializing offline engine');
+        await offline.initialize().timeout(const Duration(minutes: 2));
         page = await offline.beginDownloadPage();
         progress = offline.progress.listen((values) {
           for (final r in values) {
+            if (owned.contains(r.regionId) &&
+                latest[r.regionId]?.routing?.percent != r.routing?.percent) {
+              debugPrint('NB_REVIEW region ${r.regionId} routing '
+                  '${r.routing?.state.name} ${r.routing?.percent}%');
+            }
             latest[r.regionId] = r;
           }
         });
-        await offline.syncRegions();
-        final catalog = await offline.fetchRegions();
+        debugPrint('NB_REVIEW syncing US regions');
+        await offline.syncRegions(
+            countries: ['United States']).timeout(const Duration(minutes: 3));
+        debugPrint('NB_REVIEW reading US regions');
+        final catalog =
+            await offline.fetchRegions().timeout(const Duration(minutes: 2));
         final local = await offline.listInstalledMapRegions();
         final protected = local.map((r) => r.regionId).toSet();
         rows.add({
@@ -326,7 +340,11 @@ void main() {
         for (final id in ids) {
           await record('download-$id', () async {
             final region = catalog.regions.firstWhere((r) => r.regionId == id);
+            bool hasWork(OfflineSubtaskProgress? task) =>
+                task != null && task.state != OfflineTaskState.notStarted;
             if (region.routingInstalled ||
+                hasWork(latest[id]?.routing) ||
+                hasWork(latest[id]?.mapTiles) ||
                 region.routingPartial ||
                 protected.contains(id)) {
               return {'preservedExistingData': true};
@@ -334,7 +352,7 @@ void main() {
             owned.add(id);
             final value = await offline
                 .downloadRegion(id)
-                .timeout(const Duration(minutes: 15));
+                .timeout(const Duration(minutes: 25));
             expect(value.hasError, isFalse);
             return {
               'result': offlineDebugValue(value),
@@ -349,6 +367,14 @@ void main() {
               () => route(
                   scenario.key, scenario.value, NavigationRouteMode.offlineOnly,
                   expectFailure: scenario.key == 'N11'));
+        }
+        if (cachedPolyline != null && drawMap) {
+          await record(
+              'N13-cached-map', () => checkN13Map(tester, cachedPolyline!));
+          if (views) {
+            await record('N13-cached-navigation',
+                () => checkN13Navigation(tester, cachedPolyline!, meters));
+          }
         }
         for (final mode in scenarios.containsKey('N1')
             ? NavigationRouteMode.values
@@ -392,18 +418,9 @@ void main() {
         'platform': Platform.operatingSystem,
         'cases': rows,
         'failures': failures,
-        'nativeLimitations': limitations
+        'nativeLimitations': const <String>[]
       };
     }
-    expect(failures, isEmpty,
-        reason:
-            'See individual responses and known SDK limitations in reportData');
+    expect(failures, isEmpty, reason: 'See individual responses in reportData');
   }, timeout: const Timeout(Duration(minutes: 60)));
-}
-
-/// These rows remain failed in the exported report. The test runner separates
-/// reproducible pinned-SDK limitations from new Flutter regressions.
-class _NativeSdkLimitation implements Exception {
-  final Map<String, dynamic> response;
-  _NativeSdkLimitation(this.response);
 }

@@ -38,6 +38,11 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId "ai.nextbillion.navigation.nb_navigation_flutter_example"
+        // flutter drive uninstalls its target. Keep the route matrix separate
+        // from the regular example and its offline data.
+        if (project.findProperty("target")?.endsWith("integration_test/pr70_review_device_test.dart")) {
+            applicationIdSuffix ".pr70"
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
         minSdkVersion flutter.minSdkVersion
