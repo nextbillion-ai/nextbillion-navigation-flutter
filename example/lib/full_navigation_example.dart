@@ -669,6 +669,15 @@ class _FullNavigationState extends State<FullNavigationExample>
                             index: selected,
                             params: request!))),
                 child: const Text('Details & steps'))),
+        if (result?.routeSource == NavigationRouteSource.offline &&
+            settings.flexible &&
+            !settings.shortest &&
+            settings.avoid.any(NavigationSettings.onlineOnlyAvoid))
+          const ListTile(
+              dense: true,
+              leading: Icon(Icons.info_outline),
+              title: Text(
+                  'Offline routes ignore left turn, right turn and geofence ID avoidances.')),
         if (routes[selected].toll case final toll?)
           TollSummary(toll: toll, unit: unit),
         if (routes.length > 1)

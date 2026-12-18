@@ -192,13 +192,26 @@ class NavigationSettings {
     'tunnel'
   ];
 
+  static bool onlineOnlyAvoid(String value) =>
+      value == 'left_turn' ||
+      value == 'right_turn' ||
+      value.startsWith('geofence_id:');
+
+  // Mixed policies share one request. Keep online options for the online
+  // provider and check the actual route source when presenting the result.
+  bool supportsAvoid(String value) =>
+      basicAvoids.contains(value) ||
+      (flexible && (online || !onlineOnlyAvoid(value)));
+
+  Iterable<String> get customAvoids =>
+      avoid.where((v) => v.contains(':') && supportsAvoid(v));
+
   RouteRequestParams request(List<Stop> stops, Locale locale,
       {String? baseUrl}) {
     final arrivals = stops.skip(1);
     final isTruck = vehicle == Vehicle.truck;
     final preferred = isTruck && truck.prefer;
-    final avoids =
-        avoid.where((v) => flexible || basicAvoids.contains(v)).toList();
+    final avoids = avoid.where(supportsAvoid).toList();
     final info = roadInfo
         .where((v) =>
             v == SupportedRoadInfo.maxSpeed ||

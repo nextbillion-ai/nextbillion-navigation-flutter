@@ -131,6 +131,46 @@ void main() {
     expect(ApiSettings.validate('http://example.com'), isNotNull);
   });
 
+  test('avoidances follow the effective route mode without losing preferences',
+      () {
+    const onlineOnly = [
+      'left_turn',
+      'right_turn',
+      'geofence_id:QA_1',
+      'geofence_id:QA-2'
+    ];
+    const shared = [
+      'toll',
+      'uturn',
+      'sharp_turn',
+      'service_road',
+      'tunnel',
+      'bbox:0,0,1,1'
+    ];
+    final s = NavigationSettings()..avoid.addAll([...onlineOnly, ...shared]);
+    List? sent() => s.request(stops, locale).toJson()['avoid'] as List?;
+    for (final mode in NavigationRouteMode.values) {
+      s.mode = mode;
+      expect(
+          sent(),
+          mode == NavigationRouteMode.offlineOnly
+              ? shared
+              : [...onlineOnly, ...shared],
+          reason: mode.name);
+    }
+    s.mode = NavigationRouteMode.offlineOnly;
+    s.avoid.removeAll(shared);
+    expect(sent(), isNull);
+    s.flags['mapTiler'] = true;
+    expect(sent(), onlineOnly);
+    s.flags['fast'] = true;
+    expect(sent(), isNull);
+    s.flags['fast'] = false;
+    s.flags['shortest'] = true;
+    expect(sent(), isNull);
+    expect(s.toJson()['avoid'], onlineOnly);
+  });
+
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const offline = MethodChannel('nb_navigation_flutter/offline');
@@ -406,6 +446,78 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('compact portrait and landscape retain the selected toll route',
+      (tester) async {
+    await mount(tester);
+    for (final stop in stops.take(2)) {
+      tester.widget<NBMap>(find.byType(NBMap)).onMapLongClick!(
+          const Point<double>(0, 0), stop.point);
+    }
+    await tester.pump();
+    responses.single.complete({
+      'routeSource': 'online',
+      'routeOptions': requests.single,
+      'routeResult': [
+        for (final n in [1, 2])
+          jsonEncode({
+            'geometry': 'route$n',
+            'duration': n * 60,
+            'distance': n * 1000,
+            'road_info': {
+              'toll_cost': {'minimum_toll_cost': n * 3.5, 'currency': 'USD'}
+            }
+          })
+      ]
+    });
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('2 · 2 min'));
+    for (final size in [const Size(320, 568), const Size(844, 390)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip).last).selected,
+          isTrue);
+      expect(find.textContaining('7 USD'), findsOneWidget);
+      if (size.width > size.height) {
+        expect(tester.getRect(find.byType(NBMap)).left,
+            greaterThan(tester.getRect(find.text('Preview')).right));
+      }
+      await tap(tester, find.byTooltip('Map style'));
+      await tap(tester, find.text('night'));
+      await tap(tester, find.text('Preview'));
+      expect(jsonDecode(actions.last.arguments['route'])['geometry'], 'route2');
+      await tap(tester, find.text('Simulate'));
+      expect(
+          jsonDecode(
+              actions.last.arguments['launcherConfig']['route'])['geometry'],
+          'route2');
+      expect(requests, hasLength(1));
+    }
+    await finish(tester);
+  });
+
+  testWidgets('offline diagnostic errors redact credentials', (tester) async {
+    await mount(tester);
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Developer options'));
+    messenger.setMockMethodCallHandler(offline, (call) async {
+      if (call.method == 'getConfiguration') {
+        return {'routeMode': 'onlineOnly', 'networkPolicy': 'wifiOnly'};
+      }
+      if (call.method == 'getPreviewStatus') {
+        throw PlatformException(
+            code: 'PREVIEW', message: 'failed key=TEST_SECRET');
+      }
+      return null;
+    });
+    await tap(tester, find.text('Offline diagnostics'));
+    final text =
+        tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(text, contains('PREVIEW'));
+    expect(text, isNot(contains('TEST_SECRET')));
+    await finish(tester);
+  });
+
   testWidgets('downloaded regions default on and share the saved setting',
       (tester) async {
     await mount(tester);
@@ -522,6 +634,105 @@ void main() {
     expect(logs, ['startLog']);
     await finish(tester);
     expect(logs, ['startLog', 'stopLog']);
+  });
+
+  testWidgets(
+      'custom avoidances reject malformed boxes and preserve valid entries',
+      (tester) async {
+    await mount(tester);
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Route options'));
+    await tap(tester, find.text('Advanced routing'));
+    final field = find.byType(TextFormField).last;
+    for (final value in [
+      'bbox:0,0,bad,1,1',
+      'bbox:0,0,1,1,',
+      'bbox:0,0,NaN,1',
+      'bbox:0,0,Infinity,1',
+      'bbox:3,2,1,0',
+      'bbox:0,0,91,1',
+      'geofence_id:',
+    ]) {
+      await tester.enterText(field, value);
+      await tap(tester, find.text('Done'));
+      expect(find.text('Invalid box or geofence'), findsOneWidget,
+          reason: value);
+      expect(find.text(value), findsOneWidget);
+    }
+    const valid = 'bbox:37.76,-79.47,37.77,-79.46\ngeofence_id:QA_1';
+    await tester.enterText(field, valid);
+    await tap(tester, find.text('Done'));
+    await tap(tester, find.text('Apply'));
+    expect(store.saved!['avoid'], containsAll(valid.split('\n')));
+    await finish(tester);
+  });
+
+  testWidgets('offline editing keeps online turns and geofences for later',
+      (tester) async {
+    await mount(tester);
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Route options'));
+    await tap(tester, find.text('left turn'));
+    await tap(tester, find.text('right turn'));
+    await tap(tester, find.text('Advanced routing'));
+    final field = find.byType(TextFormField).last;
+    await tester.enterText(field, 'bbox:0,0,1,1\ngeofence_id:QA_1');
+    await tap(tester, find.text('Done'));
+    await tap(tester, find.text('Apply'));
+    await tap(tester, find.byTooltip('Route mode'));
+    await tap(tester, find.text('Offline').last);
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Route options'));
+    expect(find.text('left turn'), findsNothing);
+    expect(find.text('right turn'), findsNothing);
+    expect(find.text('tunnel'), findsOneWidget);
+    expect(find.textContaining('only to online routes'), findsOneWidget);
+    await tap(tester, find.text('Advanced routing'));
+    expect(find.text('bbox:0,0,1,1'), findsOneWidget);
+    await tester.enterText(field, 'geofence_id:NEW');
+    await tap(tester, find.text('Done'));
+    expect(find.text('Geofence IDs require online routing'), findsOneWidget);
+    await tester.enterText(field, 'bbox:1,1,2,2');
+    await tap(tester, find.text('Done'));
+    await tap(tester, find.text('Apply'));
+    final saved = NavigationSettings(store.saved!);
+    expect(saved.request(stops, locale).avoidType, ['bbox:1,1,2,2']);
+    saved.mode = NavigationRouteMode.onlineOnly;
+    expect(
+        saved.request(stops, locale).avoidType,
+        unorderedEquals(
+            ['left_turn', 'right_turn', 'geofence_id:QA_1', 'bbox:1,1,2,2']));
+    await finish(tester);
+  });
+
+  testWidgets(
+      'mixed routing keeps online avoids and warns only on offline results',
+      (tester) async {
+    await mount(tester);
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Route options'));
+    await tap(tester, find.text('left turn'));
+    await tap(tester, find.text('Apply'));
+    void point(int i) => tester
+        .widget<NBMap>(find.byType(NBMap))
+        .onMapLongClick!(const Point<double>(0, 0), stops[i].point);
+    point(0);
+    for (final source in ['offline', 'online']) {
+      point(source == 'offline' ? 1 : 2);
+      await tester.pump();
+      expect(requests.last['avoid'], ['left_turn']);
+      responses.last.complete({
+        'routeSource': source,
+        'routeOptions': requests.last,
+        'routeResult': [
+          jsonEncode({'geometry': 'encoded', 'legs': []})
+        ]
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Offline routes ignore'),
+          source == 'offline' ? findsOneWidget : findsNothing);
+    }
+    await finish(tester);
   });
 
   testWidgets('canceling settings preserves the current request preferences',

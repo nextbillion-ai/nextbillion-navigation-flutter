@@ -73,7 +73,7 @@ road_info 中 toll_distance 为 31186，toll_cost 的 minimum_toll_cost 为 7.95
 
 ## 重点核查
 
-**R1 · 自定义避让**　settings_page.dart 的 _advanced 先过滤解析失败的分量，再检查长度。bbox:0,0,bad,1,1 可能被当作 4 个有效值。OPT08-02 按应有的拦截行为验收，发现放行即记缺陷。
+**R1 · 自定义避让**　bbox 必须恰好包含 4 个有限数字。OPT08-02 应拦截额外的非数字分量、尾部逗号、非有限数字及无效边界，保留原始输入供修改。
 
 **R2 · 图源与路网**　高亮只检查完整的地图包与已缓存的边界。没有蓝色不一定没有路网，有蓝色也不能证明全程可离线算路。分别查下载状态、画面和 routeSource。
 
@@ -90,6 +90,7 @@ road_info 中 toll_distance 为 31186，toll_cost 的 minimum_toll_cost 为 7.95
 | F | [test/full_navigation_test.dart](test/full_navigation_test.dart) | 规划、选线、设置、高亮、收费、权限与启动调用。包含桩测试，不直接证明原生 UI。 |
 | B | [integration_test/full_navigation_device_test.dart](integration_test/full_navigation_device_test.dart) | 设备桥接、编辑站点、离线未初始化错误。 |
 | L | [integration_test/full_navigation_live_test.dart](integration_test/full_navigation_live_test.dart) | 联网请求、下载、纯离线路线和测试专用嵌入视图进度。全屏启动与图层可见性要另验。 |
+| A | [integration_test/full_navigation_resize_test.dart](integration_test/full_navigation_resize_test.dart) | Android 地图尺寸变化后下一帧立即移除页面，连续 20 轮。每轮确认缩放前后使用同一个原生视图控制器。 |
 | T | [test/truck_route_tolls_test.dart](test/truck_route_tolls_test.dart) | 复用的收费详情组件。另见 SDK 的 test/model/route_toll_test.dart。 |
 | G | [test/offline_region_layer_test.dart](test/offline_region_layer_test.dart) | 样式过期、图层复用和清空。 |
 | D | [test/offline_maps_page_test.dart](test/offline_maps_page_test.dart) | 区域下载、周边与沿线发现。另见 test/offline_region_list_test.dart。 |
@@ -101,9 +102,15 @@ road_info 中 toll_distance 为 31186，toll_cost 的 minimum_toll_cost 为 7.95
 flutter test --no-pub test/full_navigation_test.dart test/offline_maps_page_test.dart test/offline_region_layer_test.dart test/offline_region_list_test.dart test/truck_route_tolls_test.dart
 ```
 
+在 Android 设备上运行 A 时需传入有效的 `ACCESS_KEY`，否则会跳过测试。检查日志中是否有 20 条 `FULL_NAV resize` 记录，并确认进程正常退出。
+
+```sh
+flutter test --no-pub -d "$ANDROID_DEVICE_ID" --dart-define=ACCESS_KEY="$ACCESS_KEY" integration_test/full_navigation_resize_test.dart
+```
+
 ## HOME
 
-**页面与地图操作**　6 个功能点 · 11 条用例 · 参考 F、L
+**页面与地图操作**　6 个功能点 · 11 条用例 · 参考 F、L、A
 
 相关代码　[full_navigation_example.dart](lib/full_navigation_example.dart)、[full_navigation/trip_map.dart](lib/full_navigation/trip_map.dart)
 
@@ -203,9 +210,9 @@ flutter test --no-pub test/full_navigation_test.dart test/offline_maps_page_test
 | OPT06-01 | 出发时间 | P1 | 双端 | Advanced routing | 输入当前 Unix 秒加 3600，Done 并 Apply，再清空 | departureTime 为秒级整数，清空后恢复 Now，不发固定时间 |
 | OPT06-02 | 出发时间 | P1 | 双端 | Advanced routing | 依次填 0、负数、小数和文本 | 提示正整数时间戳，无法保存错误值 |
 | OPT07-01 | 常规避让 | P1 | 双端 | Fastest | 依次组合 highway、toll、ferry，点 none，再选 toll | none 与其他项互斥，最后请求 avoid 仅含 toll |
-| OPT07-02 | 常规避让 | P1 | 双端 | Flexible Fastest | 勾选 uturn、sharp turn、service road、left turn、right turn、tunnel，再切 Fast | Flexible 可传附加项，Fast 只保留基础避让，切回可恢复附加选择 |
-| OPT08-01 | 自定义避让 | P1 | 双端 | Flexible Fastest → Advanced routing | 分行输入 bbox:37.76,-79.47,37.77,-79.46 和 geofence_id:QA_1，查看请求 | 两个字符串进入 avoid，Done 后显示数量为 2，清空后旧条目消失 |
-| OPT08-02 | 自定义避让 | P1 | 双端 | 同一表单 | 依次用颠倒经纬边界、超界、空 geofence_id 和 bbox:0,0,bad,1,1 | 非法值应拦截，记录混入非数字后仍被接受的问题，参见风险 R1 |
+| OPT07-02 | 常规避让 | P1 | 双端 | Online，Flexible Fastest | 勾选 uturn、sharp turn、service road、left turn、right turn、tunnel，依次切换 Offline、Auto、两种优先模式、Online、Fast | Offline 隐藏且不传 left_turn、right_turn，保留其余四项。混合模式保留六项，返回离线路线时提示在线限制。Online 恢复全部，Fast 只保留基础避让 |
+| OPT08-01 | 自定义避让 | P1 | 双端 | Online，Flexible Fastest → Advanced routing | 分行输入 bbox:37.76,-79.47,37.77,-79.46 和 geofence_id:QA_1，切到 Offline，尝试新增围栏，再修改矩形并切回 Online | 在线计数为 2。纯离线只显示和发送矩形，新增围栏被拦截。切回在线后恢复原围栏和修改后的矩形，在线清空后旧条目消失 |
+| OPT08-02 | 自定义避让 | P1 | 双端 | 同一表单 | 依次用颠倒经纬边界、超界、空 geofence_id 和 bbox:0,0,bad,1,1 | 非法值均应拦截并保留输入，修正后可正常提交，参见风险 R1 |
 | OPT09-01 | 车辆通行权 | P1 | 双端 | car | Allowed access 分别选 Default、Taxi、HOV，再切换 bike | car 分别无有效 allow、taxi、hov，bike 不继承该选择 |
 | OPT10-01 | 限制策略 | P1 | 双端 | Online Flexible | 开启 Honor restrictions 后切换 Fast 与 Offline | 支持时 honorRestrictions=true，其他两种组合隐藏且不传，恢复后仍选中 |
 | OPT11-01 | 排放级别 | P1 | 双端 | Online Flexible | 选 euro0、euro5、euro9 并分别取消，切换 Offline | 请求的 emissionClasses 与所选集合一致，空集合或纯离线不传有效值 |
