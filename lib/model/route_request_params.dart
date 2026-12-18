@@ -39,7 +39,11 @@ class RouteRequestParams {
   ///
   /// #### 1. When [option] is set to [SupportedOption.flexible]:
   /// - Possible values:
-  ///   [toll], [highway], [ferry], [sharp_turn], [turn], [service_road], [left_turn], [right_turn], [bbox], [geofence_id], [none].
+  ///   `toll`, `highway`, `ferry`, `sharp_turn`, `uturn`, `service_road`, `tunnel`,
+  ///   `left_turn`, `right_turn`, `bbox`, `geofence_id`, `none`.
+  /// - `left_turn`, `right_turn` and `geofence_id:ID` apply only to online
+  ///   routes. When a mixed routing policy returns an offline route, the
+  ///   offline engine ignores these entries. Offline routing supports `bbox`.
   /// - By default (when not provided), `[ferry]` is avoided.
   /// - When specified, **only** the mentioned types will be avoided.
   ///

@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Update Maps Flutter to 4.0.3 to avoid an Android crash when a map is
+  removed during a resize. Keep hybrid composition fallback enabled to use this fix.
 - Honor `altCount` on iOS and return the effective alternative count in route options.
 - Validate nonempty `approaches` when fetching routes. Supply one entry per
   intermediate waypoint and one for the destination. Android continues to

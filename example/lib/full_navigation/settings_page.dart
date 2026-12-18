@@ -254,10 +254,26 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
       ],
       subtitle: s.profile?.name ?? 'Default truck');
 
+  static bool _validBox(String item) {
+    if (!item.startsWith('bbox:')) return false;
+    final parts = item.substring(5).split(',');
+    if (parts.length != 4) return false;
+    final values = parts.map(double.tryParse).toList();
+    if (values.any((v) => v == null || !v.isFinite)) return false;
+    final [south, west, north, east] = values.cast<double>();
+    return -90 <= south &&
+        south < north &&
+        north <= 90 &&
+        -180 <= west &&
+        west < east &&
+        east <= 180;
+  }
+
   Future<void> _advanced() async {
     final form = GlobalKey<FormState>();
     String time = s.departureTime?.toString() ?? '';
-    String avoids = s.avoid.where((v) => v.contains(':')).join('\n');
+    final editable = s.customAvoids.toList();
+    String avoids = editable.join('\n');
     final result = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -283,35 +299,27 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
                                 initialValue: avoids,
                                 minLines: 2,
                                 maxLines: 5,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                     labelText: 'Custom avoidances',
-                                    helperText:
-                                        'One per line, bbox:south,west,north,east or geofence_id:ID',
+                                    helperText: s.online
+                                        ? 'One per line, bbox:south,west,north,east or geofence_id:ID (online only)'
+                                        : 'One per line, bbox:south,west,north,east. Geofence IDs require online routing.',
                                     helperMaxLines: 3),
                                 onChanged: (v) => avoids = v,
                                 validator: (_) {
                                   for (final item in avoids
                                       .split('\n')
                                       .map((e) => e.trim())) {
-                                    if (item.isEmpty ||
-                                        RegExp(r'^geofence_id:[\w-]+$')
-                                            .hasMatch(item)) {
-                                      continue;
+                                    if (item.isEmpty) continue;
+                                    if (RegExp(r'^geofence_id:[\w-]+$')
+                                        .hasMatch(item)) {
+                                      if (s.supportsAvoid(item)) continue;
+                                      return 'Geofence IDs require online routing';
                                     }
-                                    final p = item
-                                        .substring(item.indexOf(':') + 1)
-                                        .split(',')
-                                        .map(double.tryParse)
-                                        .whereType<double>()
-                                        .toList();
-                                    if (!item.startsWith('bbox:') ||
-                                        p.length != 4 ||
-                                        p[0] < -90 ||
-                                        p[2] > 90 ||
-                                        p[1] < -180 ||
-                                        p[3] > 180 ||
-                                        !(p[0] < p[2] && p[1] < p[3])) {
-                                      return 'Invalid box or geofence';
+                                    if (!_validBox(item)) {
+                                      return s.online
+                                          ? 'Invalid box or geofence'
+                                          : 'Invalid box';
                                     }
                                   }
                                   return null;
@@ -332,7 +340,9 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
     if (!mounted || result != true) return;
     setState(() {
       s.departureTime = int.tryParse(time);
-      s.avoid.removeWhere((v) => v.contains(':'));
+      if (s.shortest) return;
+      // Keep online-only IDs when editing bounding boxes offline.
+      s.avoid.removeAll(editable);
       s.avoid.addAll(
           avoids.split('\n').map((v) => v.trim()).where((v) => v.isNotEmpty));
       if (s.avoid.length > 1) s.avoid.remove('none');
@@ -358,7 +368,7 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
           ListTile(
               title: const Text('Advanced routing'),
               subtitle: Text('Departure · ${s.departureTime ?? "Now"}'
-                  ' · ${s.avoid.where((v) => v.contains(":")).length} custom avoidances'),
+                  ' · ${s.shortest ? 0 : s.customAvoids.length} custom avoidances'),
               trailing: const Icon(Icons.chevron_right),
               onTap: _advanced),
         ],
@@ -367,7 +377,7 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
               'Avoid',
               [
                 ...NavigationSettings.basicAvoids,
-                if (s.flexible) ...NavigationSettings.extraAvoids
+                ...NavigationSettings.extraAvoids.where(s.supportsAvoid)
               ],
               s.avoid,
               (v) => v.replaceAll('_', ' '), select: (v) {
@@ -380,6 +390,12 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
         else
           const ListTile(
               subtitle: Text('Avoidances apply to fastest routes only.')),
+        if (s.flexible &&
+            !s.shortest &&
+            s.source != NavigationRouteMode.onlineOnly)
+          const ListTile(
+              subtitle: Text(
+                  'Left turn, right turn and geofence ID avoidances apply only to online routes.')),
         if (s.vehicle == Vehicle.car)
           _choice(
               'Allowed access',
