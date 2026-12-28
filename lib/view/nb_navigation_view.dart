@@ -3,6 +3,7 @@ part of '../nb_navigation_flutter.dart';
 typedef OnNavigationViewReadyCallBack = void Function(
     NavigationViewController controller);
 
+/// Embeds navigation and uses the latest callbacks after each widget rebuild.
 class NBNavigationView extends StatefulWidget {
   const NBNavigationView({
     super.key,
@@ -23,22 +24,22 @@ class NBNavigationView extends StatefulWidget {
   /// Callback to be invoked when the navigation view is ready.
   final OnNavigationViewReadyCallBack? onNavigationViewReady;
 
-  /// Callback to be invoked when progress change if the user has set the callback when initializing the navigation view.
+  /// Called when navigation progress changes.
   final ProgressChangeCallback? onProgressChange;
 
-  /// Callback to be invoked when navigation is cancelled if the user has set the callback when initializing the navigation view.
+  /// Called when navigation is cancelled.
   final OnNavigationCancellingCallback? onNavigationCancelling;
 
-  /// Callback to be invoked when arrive at waypoint if the user has set the callback when initializing the navigation view.
+  /// Called on arrival. The waypoint index can be available without a location.
   final OnArriveAtWaypointCallback? onArriveAtWaypoint;
 
-  /// Callback to be invoked when reroute from location if the user has set the callback when initializing the navigation view.
+  /// Called when rerouting starts. The location can be null.
   final OnRerouteFromLocationCallback? onRerouteFromLocation;
 
-  /// Callback to be invoked when reroute along the route if the user has set the callback when initializing the navigation view.
+  /// Called when the navigation service reports a new route.
   final OnRerouteAlongCallback? onRerouteAlongCallback;
 
-  /// Callback to be invoked when reroute fails if the user has set the callback when initializing the navigation view.
+  /// Called when rerouting fails.
   final OnRerouteFailureCallback? onRerouteFailureCallback;
 
   /// Reports native view initialization or progress-stream errors. If absent,
@@ -90,11 +91,23 @@ class _NBNavigationViewState extends State<NBNavigationView> {
     );
     _controller = controller;
 
-    if (widget.onNavigationViewReady != null) {
-      _nbNavViewPlatform.setOnNavigationRunningCallback(() {
-        widget.onNavigationViewReady!(controller);
-      });
-    }
+    _nbNavViewPlatform.setOnNavigationRunningCallback(() {
+      if (mounted) widget.onNavigationViewReady?.call(controller);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant NBNavigationView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller
+      ?..onProgressChange = widget.onProgressChange
+      ..onNavigationCancelling = widget.onNavigationCancelling
+      ..arriveAtWaypointCallback = widget.onArriveAtWaypoint
+      ..onRerouteFromLocationCallback = widget.onRerouteFromLocation
+      ..onRerouteAlongCallback = widget.onRerouteAlongCallback
+      ..onRerouteFailureCallback = widget.onRerouteFailureCallback
+      ..onNavigationError = widget.onNavigationError
+      .._bindCallbacks();
   }
 
   @override

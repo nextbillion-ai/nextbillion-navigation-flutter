@@ -16,6 +16,61 @@ void main() {
         'language': 'zh-Hant-TW'
       };
 
+  test('fuel and ADR codes survive cache, including legacy combined codes', () {
+    for (final fuel in SupportedFuelType.values) {
+      for (final code in TunnelRestrictionCode.values) {
+        final params = RouteRequestParams.fromJson({
+          ...options(),
+          'fuelType': fuel.name,
+          'tunnelRestrictionCode': code.code.replaceAll('|', '/'),
+        });
+        expect(params.fuelType, fuel);
+        expect(params.tunnelRestrictionCode, code);
+        expect(params.toJson()['tunnelRestrictionCode'], code.code);
+        expect(params.toJson()['fuelType'], fuel.name);
+        params.tunnelRestrictionCode = null;
+        params.fuelType = null;
+        expect(params.toJson()['fuelType'], isNull);
+        expect(params.toJson()['tunnelRestrictionCode'], isNull);
+      }
+    }
+    expect(TunnelRestrictionCode.fromValue('unsupported'), isNull);
+    expect(SupportedFuelType.fromValue('unsupported'), isNull);
+  });
+
+  test('road events retain coordinates and distinguish missing and empty lists',
+      () {
+    final route = DirectionsRoute.fromJson({
+      'routeOptions': options(),
+      'legs': [],
+      'road_info': {
+        'hazard': [
+          {
+            'offset': 2,
+            'latitude': 0,
+            'longitude': -77.5,
+            'value': 'sharp_curve'
+          },
+        ],
+        'fixed_speed_camera': [],
+        'toll': [
+          {'offset': 3, 'length': 2, 'value': 'hgv'},
+        ],
+      }
+    });
+    final restored = DirectionsRoute.fromJson(route.toJson());
+    expect(restored.hazards!.single.value, 'sharp_curve');
+    expect(restored.hazards!.single.offset, 2);
+    expect(restored.hazards!.single.longitude, -77.5);
+    expect(restored.fixedSpeedCameras, isEmpty);
+    expect(restored.toll!.segments!.single.value, 'hgv');
+    expect(restored.toll!.segments!.single.length, 2);
+    restored.roadInfo = {'toll_distance': 200};
+    expect(restored.toll!.segments, isNull);
+    expect(restored.fixedSpeedCameras, isNull);
+    expect(restored.hazards, isNull);
+  });
+
   test(
       'new routing parameters survive the Flutter codec and cached option round trip',
       () {

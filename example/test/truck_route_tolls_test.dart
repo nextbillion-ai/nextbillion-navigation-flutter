@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 import 'package:nb_navigation_flutter_example/truck_route_tolls.dart';
 
 void main() {
@@ -12,6 +13,29 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late Map<String, dynamic> request;
   late Map<String, dynamic> response;
+
+  testWidgets('road information distinguishes absent and empty events',
+      (tester) async {
+    final route = DirectionsRoute(legs: [], roadInfo: {
+      'hazard': [],
+      'toll': [
+        {'offset': 2, 'length': 4, 'value': 'hgv'}
+      ],
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: RouteRoadInfo(route: route, number: 1, fields: const {
+      SupportedRoadInfo.toll,
+      SupportedRoadInfo.hazard,
+      SupportedRoadInfo.fixedSpeedCamera
+    })))));
+    expect(find.text('No entries'), findsOneWidget);
+    expect(find.text('Not returned'), findsOneWidget);
+    await tester.tap(find.textContaining('Toll segments'));
+    await tester.pumpAndSettle();
+    expect(find.text('hgv'), findsOneWidget);
+  });
 
   setUp(() {
     response = {

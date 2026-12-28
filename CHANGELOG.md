@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Upgrade Android Navigation and the example developer component to 3.3.0,
+  iOS Navigation to 4.3.0 and Maps Flutter to 4.1.0 (Android Maps 3.5.0 and iOS Maps 2.5.0).
+- **Breaking change**. Remove the map controller telemetry getter and setter
+  removed by Maps Flutter. Remove calls to `getTelemetryEnabled` and `setTelemetryEnabled`.
+- Support switching regional navigation data between TomTom and TomTom Orbis.
+  Check the 1.12 road data version and update incompatible regions before disconnecting.
+- Add fuel type, ADR tunnel codes, toll segments, hazards and fixed speed cameras.
+  Preserve the new fields through route caching and native reroutes.
+- Support offline turn avoidances and truck restrictions in Full Navigation.
+  Report offline emission and restriction errors separately. Android now handles
+  arrival-only approaches consistently online and offline.
+- Update embedded navigation listeners when the widget rebuilds. Handle missing
+  or integer coordinates in reroute and waypoint events without losing the
+  waypoint index.
+- Keep cleared route avoidances from reappearing after restoring a cached route.
+
 ## [4.0.0] - 2026-12-18
 
 ### Breaking Changes

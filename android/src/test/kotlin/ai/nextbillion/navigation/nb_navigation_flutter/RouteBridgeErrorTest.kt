@@ -51,6 +51,41 @@ class RouteBridgeErrorTest {
         assertEquals(params.roadInfo(), restored.roadInfo())
     }
 
+    @Test fun sdk33OptionsAndEventsSurviveRelaunch() {
+        val params = RouteFetcherHandler.prepareRouteRequest("""
+            {"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"flexible",
+             "mode":"truck","fuelType":"lng","tunnelRestrictionCode":"B|D","alternatives":true,
+             "altCount":null,"roadInfo":["hazard","fixed_speed_camera","toll"]}
+        """.trimIndent())
+        assertEquals(3, params.altCount())
+        assertEquals("lng", params.fuelType())
+        assertEquals("B|D", params.tunnelRestrictionCode()!!.code)
+        val route = DirectionsRoute.builder().distance(1.0).duration(2.0).routeOptions(params).build()
+        val raw = JSONObject(Convert.routeToJson(route))
+        raw.put("road_info", JSONObject("""{"hazard":[{"offset":0,"latitude":38.8,"longitude":-77.1,"value":"curve"}],
+            "fixed_speed_camera":[],"toll":[{"offset":0,"length":2,"value":"hgv"}]}"""))
+        val restored = Convert.navigationRoute(raw.toString())
+        assertEquals(params.fuelType(), restored.routeOptions()!!.fuelType())
+        assertEquals(params.tunnelRestrictionCode(), restored.routeOptions()!!.tunnelRestrictionCode())
+        assertEquals(params.roadInfo(), restored.routeOptions()!!.roadInfo())
+        val info = JSONObject(Convert.routeToJson(restored)).getJSONObject("road_info")
+        assertEquals("hgv", info.getJSONArray("toll").getJSONObject(0).getString("value"))
+        assertEquals("curve", info.getJSONArray("hazard").getJSONObject(0).getString("value"))
+        assertEquals(0, info.getJSONArray("fixed_speed_camera").length())
+    }
+
+    @Test fun offlineFailuresKeepBusinessCodes() {
+        // The published AAR exposes this constructor to Java but not in its Kotlin metadata.
+        val failure = ai.nextbillion.navigation.core.offline.NavigationException.RouteNotPossibleUnderRestrictions::class.java
+            .getConstructor(String::class.java, String::class.java, Int::class.javaPrimitiveType)
+            .newInstance("no valid path", null, 174)
+        val details = RouteBridgeError.response(RuntimeException(failure))["errorDetails"] as Map<*, *>
+        assertEquals("ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS", details["code"])
+        assertEquals(false, details["recoverable"])
+        val emission = ai.nextbillion.navigation.core.routefetcher.OfflineEmissionClassException()
+        assertEquals("OFFLINE_EMISSION_CLASS", (RouteBridgeError.response(emission)["errorDetails"] as Map<*, *>)["code"])
+    }
+
     @Test fun arrivalApproachesKeepTheirOrderAcrossTheBridgeAndCache() {
         val params = RouteFetcherHandler.prepareRouteRequest("""
             {"origin":[-77.1,38.8],"destination":[-77.2,38.9],

@@ -15,11 +15,11 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         .package(
             url: "https://github.com/nextbillion-ai/maps-ios-distribution",
-            exact: "2.4.0"
+            exact: "2.5.0"
         ),
         .package(
             url: "https://github.com/nextbillion-ai/navigation-ios-distribution",
-            exact: "4.2.0"
+            exact: "4.3.0"
         )
     ],
     targets: [

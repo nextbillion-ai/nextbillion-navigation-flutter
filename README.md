@@ -46,8 +46,8 @@ pods from its Podfile and duplicate SDK framework references from Xcode before
 rebuilding. CocoaPods settings needed by other Flutter plugins can remain; this
 plugin and `nb_maps_flutter` are resolved through SPM.
 
-The plugin uses iOS Navigation **4.2.0** from the
-[official iOS distribution](https://github.com/nextbillion-ai/navigation-ios-distribution/releases/tag/4.2.0).
+The plugin uses iOS Navigation **4.3.0** from the
+[official iOS distribution](https://github.com/nextbillion-ai/navigation-ios-distribution/releases/tag/4.3.0).
 
 The iOS example uses the UIScene lifecycle. Existing host apps with a custom
 AppDelegate should follow Flutter's [UIScene migration guide](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate):
@@ -58,9 +58,9 @@ subclass. See `example/ios/Runner/AppDelegate.swift` and `SceneDelegate.swift`.
 * In the build settings, locate "**Build Libraries for Distribution**" and ensure it is set to "**No**".
   <img width="1061" src="https://github.com/nextbillion-ai/nb-navigation-flutter/assets/100656364/641c31b7-3d9a-4337-b5e5-f7808cd0c737">
 #### Android
-The example resolves Android Navigation **3.2.0** and Android Maps **3.4.2**
-from Maven Central. Maps Flutter **4.0.3** supplies the Maps dependency.
-[Maven Central release](https://repo.maven.apache.org/maven2/ai/nextbillion/nb-navigation-android/3.2.0/)
+The example resolves Android Navigation **3.3.0** and Android Maps **3.5.0**
+from Maven Central. Maps Flutter **4.1.0** supplies the Maps dependency.
+[Maven Central release](https://repo.maven.apache.org/maven2/ai/nextbillion/nb-navigation-android/3.3.0/)
 
 * Important :If you want to use the NavigationView, you need to to make the `MainActivity` extend `FlutterFragmentActivity` instead of `FlutterActivity` in the Android project.
   ```
@@ -93,7 +93,7 @@ class _NavigationDemoState extends State<NavigationDemo> {
 See the **[Offline navigation guide](doc/OFFLINE_NAVIGATION.md)** for Android
 and iOS setup, regional downloads, disconnected restarts and turn-by-turn guidance.
 
-Use **TomTom** for offline navigation. MapTiler is online only. Download the
+Use **TomTom** or **TomTom Orbis** for offline navigation. MapTiler is online only. Download the
 routing network and map tiles for your trip before disconnecting. To require
 local routing, set `routeMode` to `NavigationRouteMode.offlineOnly` with
 `NBNavigation.offline.configure()` and await `NBNavigation.offline.initialize()`.
@@ -255,11 +255,9 @@ final request = RouteRequestParams(
 ```
 
 `NBNavigation.fetchRoute` rejects mismatched lengths with `ArgumentError`.
-Android also accepts an existing list that includes the origin and passes
-it through unchanged. Android SDK 3.2.0 indexes offline approaches from
-the origin, so an arrival-only list can apply a restriction one stop early
-when routing offline. Flutter does not add or remove entries when switching
-route sources.
+Android also accepts a legacy list with an extra entry for the origin. The
+native SDK removes that entry. Use the arrival-only form on both platforms
+for online and offline trips, including reroutes.
 
 When importing JSON, `null` or `""` inside the list means `unrestricted` at
 that position. Unknown entries throw `FormatException`.
@@ -336,9 +334,12 @@ final response = await NBNavigation.fetchRoute(RouteRequestParams(
   mode: ValidModes.truck,
   option: SupportedOption.flexible,
   truckAxleCount: 2,
+  fuelType: SupportedFuelType.diesel,
+  tunnelRestrictionCode: TunnelRestrictionCode.bd, // B|D
   truckWeight: 3500,
   roadInfo: const [
     SupportedRoadInfo.truckRoute,
+    SupportedRoadInfo.toll,
     SupportedRoadInfo.tollDistance,
     SupportedRoadInfo.tollCost,
     SupportedRoadInfo.tollInfo,
@@ -352,6 +353,7 @@ for (final route in response.directionsRoutes) {
   final maximum = toll?.tollCost?.maximumTollCost;
   final currency = toll?.tollCost?.currency;
   final locations = toll?.tollInfo;
+  final tollSegments = toll?.segments;
   final truckSegments = route.roadInfo?['truck_route'];
 }
 ```

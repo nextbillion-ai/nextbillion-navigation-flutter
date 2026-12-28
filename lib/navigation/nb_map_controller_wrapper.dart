@@ -101,10 +101,6 @@ abstract class MapController {
 
   Future<void> setMapLanguage(String language);
 
-  Future<void> setTelemetryEnabled(bool enabled);
-
-  Future<bool> getTelemetryEnabled();
-
   Future<Symbol?> addSymbol(SymbolOptions options, [Map? data]);
 
   Future<List<Symbol>?> addSymbols(List<SymbolOptions> options,
@@ -422,16 +418,6 @@ class NextbillionMapControllerWrapper extends MapController {
   @override
   Future<void> setMapLanguage(String language) {
     return _controller.setMapLanguage(language);
-  }
-
-  @override
-  Future<void> setTelemetryEnabled(bool enabled) {
-    return _controller.setTelemetryEnabled(enabled);
-  }
-
-  @override
-  Future<bool> getTelemetryEnabled() {
-    return _controller.getTelemetryEnabled();
   }
 
   @override

@@ -10,15 +10,8 @@ class Waypoint {
   });
 
   factory Waypoint.fromJson(Map<String, dynamic> json) {
-    final locationData = json['location'] as Map<String, dynamic>?;
-
     return Waypoint(
-      arrivedWaypointLocation: locationData != null
-          ? LatLng(
-        locationData["latitude"] as double,
-        locationData["longitude"] as double,
-      )
-          : null,
+      arrivedWaypointLocation: _navigationCoordinates(json['location']),
       arrivedWaypointIndex: json['arrivedWaypointIndex'] as int?,
     );
   }
@@ -37,4 +30,12 @@ class Waypoint {
   String toString() {
     return 'NavigationProgress(location: $arrivedWaypointLocation, arrivedWaypointIndex: $arrivedWaypointIndex)';
   }
+}
+
+LatLng? _navigationCoordinates(dynamic value) {
+  if (value is! Map) return null;
+  final lat = value['latitude'];
+  final lng = value['longitude'];
+  if (lat is! num || lng is! num) return null;
+  return LatLng(lat.toDouble(), lng.toDouble());
 }

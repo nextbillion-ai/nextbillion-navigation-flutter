@@ -26,6 +26,34 @@ void main() {
     messenger.setMockMethodCallHandler(MethodChannel(events.name), null);
   });
 
+  test('switching uses the navigation provider and preserves native failures',
+      () async {
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      calls.add(call);
+      if (call.method == 'getCurrentOfflineDataSource') return 'tomTomOrbis';
+      if (call.method == 'getDataEngineVersion') return '1.12';
+      if ((call.arguments as Map)['source'] == 'tomTom') {
+        throw PlatformException(code: 'OFFLINE_REGION_INVALID_STATE');
+      }
+      return null;
+    });
+    await offline.switchOfflineDataSource(OfflineDataSource.tomTomOrbis,
+        configuration: OfflineDataConfiguration.latest(
+            'https://example.test/latest.json'));
+    expect(calls.single.method, 'switchOfflineDataSource');
+    expect(calls.single.arguments, {
+      'source': 'tomTomOrbis',
+      'latestUrl': 'https://example.test/latest.json'
+    });
+    expect(await offline.getCurrentOfflineDataSource(),
+        OfflineDataSource.tomTomOrbis);
+    expect(await offline.getDataEngineVersion(), '1.12');
+    await expectLater(
+        offline.switchOfflineDataSource(OfflineDataSource.tomTom),
+        throwsA(isA<PlatformException>()
+            .having((e) => e.code, 'code', 'OFFLINE_REGION_INVALID_STATE')));
+  });
+
   test('partial catalog failures preserve usable routing rows', () async {
     messenger.setMockMethodCallHandler(
         methods,

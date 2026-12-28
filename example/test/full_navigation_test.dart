@@ -107,7 +107,7 @@ void main() {
     var params = s.request(stops, locale);
     expect(params.geometry, SupportedGeometry.polyline6);
     expect(params.roadInfo, [SupportedRoadInfo.maxSpeed]);
-    expect(params.honorRestrictions, isNull);
+    expect(params.honorRestrictions, true);
     expect(params.emissionClasses, isNull);
     expect(params.unit, SupportedUnits.imperial);
     s.flags['mapTiler'] = true;
@@ -131,15 +131,45 @@ void main() {
     expect(ApiSettings.validate('http://example.com'), isNotNull);
   });
 
+  test(
+      'offline truck filters by provider and preserves fuel and tunnel selections',
+      () {
+    final settings = NavigationSettings()
+      ..vehicle = Vehicle.truck
+      ..mode = NavigationRouteMode.offlineOnly;
+    settings.truck.fuel = SupportedFuelType.lng;
+    settings.truck.tunnel = TunnelRestrictionCode.bd;
+    settings.emissions.add(SupportedEmissionClass.euro6);
+    settings.flags['honor'] = true;
+    settings.roadInfo.addAll(SupportedRoadInfo.values);
+    final saved = NavigationSettings(settings.toJson());
+    final request = saved.request(stops, locale);
+    expect(request.fuelType, SupportedFuelType.lng);
+    expect(request.tunnelRestrictionCode, TunnelRestrictionCode.bd);
+    expect(request.honorRestrictions, true);
+    expect(request.emissionClasses, [SupportedEmissionClass.euro6]);
+    expect(
+        request.roadInfo,
+        containsAll([
+          SupportedRoadInfo.hazard,
+          SupportedRoadInfo.fixedSpeedCamera,
+          SupportedRoadInfo.toll,
+          SupportedRoadInfo.tollDistance
+        ]));
+    expect(request.roadInfo, isNot(contains(SupportedRoadInfo.tollCost)));
+    saved.mode = NavigationRouteMode.onlineOnly;
+    expect(saved.request(stops, locale).roadInfo,
+        isNot(contains(SupportedRoadInfo.hazard)));
+    saved.vehicle = Vehicle.car;
+    expect(saved.request(stops, locale).tunnelRestrictionCode, isNull);
+  });
+
   test('avoidances follow the effective route mode without losing preferences',
       () {
-    const onlineOnly = [
+    const onlineOnly = ['geofence_id:QA_1', 'geofence_id:QA-2'];
+    const shared = [
       'left_turn',
       'right_turn',
-      'geofence_id:QA_1',
-      'geofence_id:QA-2'
-    ];
-    const shared = [
       'toll',
       'uturn',
       'sharp_turn',
@@ -214,6 +244,7 @@ void main() {
             'routeMode': 'onlineOnly',
             'networkPolicy': 'wifiOnly'
           },
+        'getCurrentOfflineDataSource' => 'tomTom',
         'listInstalledMapRegions' => [],
         'isMapDownloadSupported' => true,
         _ => null,
@@ -518,6 +549,69 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets(
+      'switching Orbis uses Navigation and persists the selected provider',
+      (tester) async {
+    await mount(tester);
+    final providers = <String>[];
+    messenger.setMockMethodCallHandler(offline, (call) async {
+      if (call.method == 'switchOfflineDataSource') {
+        providers.add((call.arguments as Map)['source'] as String);
+      }
+      if (call.method == 'listInstalledMapRegions') return [];
+      return null;
+    });
+    for (final name in ['TomTom Orbis', 'TomTom']) {
+      await tap(tester, find.byTooltip('Settings'));
+      await tap(tester, find.text('Online & offline'));
+      await tap(tester, find.byType(DropdownButton<WellKnownTileServer>));
+      await tap(tester, find.text(name).last);
+      await tap(tester, find.text('Apply'));
+      expect(NavigationSettings(store.saved!).enabled('orbis'),
+          name == 'TomTom Orbis');
+    }
+    expect(providers, ['tomTomOrbis', 'tomTom']);
+    await finish(tester);
+  });
+
+  testWidgets('provider initialization failure reflects the actual tile server',
+      (tester) async {
+    await mount(tester);
+    messenger.setMockMethodCallHandler(offline, (call) async {
+      if (call.method == 'switchOfflineDataSource') {
+        throw PlatformException(code: 'OFFLINE_DATA_NOT_READY');
+      }
+      if (call.method == 'getCurrentOfflineDataSource') return 'tomTomOrbis';
+      return null;
+    });
+    await tap(tester, find.byTooltip('Settings'));
+    await tap(tester, find.text('Online & offline'));
+    await tap(tester, find.byType(DropdownButton<WellKnownTileServer>));
+    await tap(tester, find.text('TomTom Orbis').last);
+    await tap(tester, find.text('Apply'));
+    await tap(tester, find.byTooltip('Settings'));
+    expect(find.textContaining('· TomTom Orbis'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('an incompatible route dataset prompts a road network update',
+      (tester) async {
+    await mount(tester);
+    for (final stop in stops.take(2)) {
+      tester.widget<NBMap>(find.byType(NBMap)).onMapLongClick!(
+          const Point<double>(0, 0), stop.point);
+      await tester.pump();
+    }
+    responses.last.complete({
+      'errorCode': -1003,
+      'errorDetails': {'code': 'OFFLINE_DATA_VERSION_MISMATCH'},
+      'routeResult': <String>[],
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Update the road network'), findsOneWidget);
+    await finish(tester);
+  });
+
   testWidgets('downloaded regions default on and share the saved setting',
       (tester) async {
     await mount(tester);
@@ -546,7 +640,7 @@ void main() {
     expect(store.saved!['flags']['showRegions'], true);
     await tap(tester, find.byTooltip('Settings'));
     await tap(tester, find.text('Online & offline'));
-    await tap(tester, find.byType(DropdownButton<bool>));
+    await tap(tester, find.byType(DropdownButton<WellKnownTileServer>));
     await tap(tester, find.text('MapTiler (online only)').last);
     await tap(tester, find.text('Apply'));
     expect(show, findsNothing);
@@ -561,7 +655,7 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Settings'));
     await tap(tester, find.text('Online & offline'));
-    final tileServer = find.byType(DropdownButton<bool>);
+    final tileServer = find.byType(DropdownButton<WellKnownTileServer>);
     final routeMode = find.byType(DropdownButton<NavigationRouteMode>);
     await tap(tester, routeMode);
     await tap(tester, find.text('Offline').last);
@@ -667,7 +761,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('offline editing keeps online turns and geofences for later',
+  testWidgets('offline editing supports turns and preserves online geofences',
       (tester) async {
     await mount(tester);
     await tap(tester, find.byTooltip('Settings'));
@@ -683,8 +777,8 @@ void main() {
     await tap(tester, find.text('Offline').last);
     await tap(tester, find.byTooltip('Settings'));
     await tap(tester, find.text('Route options'));
-    expect(find.text('left turn'), findsNothing);
-    expect(find.text('right turn'), findsNothing);
+    expect(find.text('left turn'), findsOneWidget);
+    expect(find.text('right turn'), findsOneWidget);
     expect(find.text('tunnel'), findsOneWidget);
     expect(find.textContaining('only to online routes'), findsOneWidget);
     await tap(tester, find.text('Advanced routing'));
@@ -696,7 +790,8 @@ void main() {
     await tap(tester, find.text('Done'));
     await tap(tester, find.text('Apply'));
     final saved = NavigationSettings(store.saved!);
-    expect(saved.request(stops, locale).avoidType, ['bbox:1,1,2,2']);
+    expect(saved.request(stops, locale).avoidType,
+        unorderedEquals(['left_turn', 'right_turn', 'bbox:1,1,2,2']));
     saved.mode = NavigationRouteMode.onlineOnly;
     expect(
         saved.request(stops, locale).avoidType,
@@ -705,9 +800,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets(
-      'mixed routing keeps online avoids and warns only on offline results',
-      (tester) async {
+  testWidgets('mixed routing accepts turns for both providers', (tester) async {
     await mount(tester);
     await tap(tester, find.byTooltip('Settings'));
     await tap(tester, find.text('Route options'));
@@ -729,8 +822,7 @@ void main() {
         ]
       });
       await tester.pumpAndSettle();
-      expect(find.textContaining('Offline routes ignore'),
-          source == 'offline' ? findsOneWidget : findsNothing);
+      expect(find.textContaining('Offline routes ignore'), findsNothing);
     }
     await finish(tester);
   });

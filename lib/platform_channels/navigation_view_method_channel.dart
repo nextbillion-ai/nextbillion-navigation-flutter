@@ -148,14 +148,7 @@ class MethodChannelNavigationView extends NBNavigationViewPlatform {
     if (value is Map && value['location'] is Map) {
       value = value['location'];
     }
-    if (value is Map<dynamic, dynamic>) {
-      final jsonMap = value.cast<String, dynamic>();
-      return LatLng(
-        (jsonMap["latitude"] as num).toDouble(),
-        (jsonMap["longitude"] as num).toDouble(),
-      );
-    }
-    return null;
+    return _navigationCoordinates(value);
   }
 
   @override

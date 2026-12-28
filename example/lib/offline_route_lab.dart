@@ -92,6 +92,8 @@ Map<String, dynamic> offlineRoutePreset(String id) {
         'truckWeight': 3500,
         'truckSize': [180, 200, 450],
         'truckAxleCount': 2,
+        'fuelType': 'diesel',
+        'tunnelRestrictionCode': 'B|D',
         'emissionClasses': ['euro5', 'euro6'],
         'honorRestrictions': false,
         'hazmatType': ['gas', 'toxic'],
@@ -175,6 +177,9 @@ RouteRequestParams parseOfflineRouteRequest(String text) {
     'option': ['fast', 'flexible'],
     'unit': ['metric', 'imperial'],
     'routeType': ['fastest', 'shortest'],
+    'fuelType': SupportedFuelType.values.map((v) => v.name).toList(),
+    'tunnelRestrictionCode':
+        TunnelRestrictionCode.values.map((v) => v.code).toList(),
   };
   for (final entry in enums.entries) {
     if (raw[entry.key] != null && !entry.value.contains(raw[entry.key])) {
@@ -270,6 +275,7 @@ class _OfflineRouteLabState extends State<OfflineRouteLab> {
   Future<void> _saveCache() async {
     final path = await _store.write('route-cache', {
       'schema': 1,
+      'provider': (await _offline.getCurrentOfflineDataSource()).name,
       'savedPid': pid,
       'savedAt': DateTime.now().toUtc().toIso8601String(),
       'selected': _selected,
@@ -286,6 +292,11 @@ class _OfflineRouteLabState extends State<OfflineRouteLab> {
   Future<void> _restoreCache() async {
     final data = await _store.read('route-cache');
     if (data == null) throw StateError('No saved route cache');
+    if ((data['provider'] ?? 'tomTom') !=
+        (await _offline.getCurrentOfflineDataSource()).name) {
+      throw StateError(
+          'Switch to the original map provider to restore this route.');
+    }
     if (data['schema'] != 1) {
       throw const FormatException('Unsupported cache schema');
     }

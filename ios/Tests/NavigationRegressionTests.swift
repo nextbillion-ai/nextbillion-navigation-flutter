@@ -146,19 +146,24 @@ struct NavigationRegressionTests {
         }
         let codec = FlutterStandardMessageCodec.sharedInstance()
         let upgraded = Convert.convertRouteRequestParams(arguments: """
-        {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","mode":"truck","truckAxleCount":6,"emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info"],"language":"zh-Hant-TW"}
+        {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","mode":"truck","truckAxleCount":6,"fuelType":"lng","tunnelRestrictionCode":"B|D","emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info","hazard","fixed_speed_camera","toll"],"language":"zh-Hant-TW"}
         """)!
         let upgradedMap = codec.decode(codec.encode(Convert.convertRouteOptionsToMap(routeOptions: upgraded))) as! [String: Any]
+        precondition(upgradedMap["fuelType"] as? String == "lng")
+        precondition(upgradedMap["tunnelRestrictionCode"] as? String == "B|D")
         precondition(upgradedMap["truckAxleCount"] as? Int == 6)
         precondition(upgradedMap["honorRestrictions"] as? Bool == true)
         precondition(upgradedMap["emissionClasses"] as? [String] == ["euro5", "euro6"])
         precondition(Set(upgradedMap["hazmatType"] as! [String]) == Set(["gas", "flammable_liquid", "toxic"]))
-        precondition(upgradedMap["roadInfo"] as? [String] == ["toll_distance", "toll_cost", "toll_info"])
+        precondition(upgradedMap["roadInfo"] as? [String] == ["toll_distance", "toll_cost", "toll_info", "hazard", "fixed_speed_camera", "toll"])
         precondition(upgradedMap["language"] as? String == "zh-Hant-TW")
         print("PASS: new truck, emission, restriction, multi-hazmat and toll options survive Flutter codec")
 
         var extras = Convert.jsonStringToDictionary(json)
-        extras["road_info"] = ["toll_distance": 0, "toll_cost": ["minimum_toll_cost": 1.5, "maximum_toll_cost": 2.5, "currency": "USD"],
+        extras["road_info"] = ["toll_distance": 0,
+                               "hazard": [["offset": 0, "latitude": 38.5, "longitude": -120.2, "value": "curve"]],
+                               "fixed_speed_camera": [],
+                               "toll": [["offset": 0, "length": 2, "value": "hgv"]], "toll_cost": ["minimum_toll_cost": 1.5, "maximum_toll_cost": 2.5, "currency": "USD"],
                                "toll_info": [["name": "Gate", "latitude": 38.5, "longitude": -120.2]]]
         extras["restriction_violations"] = [["type": "height", "limit": 0, "vehicle_value": 4.5, "offset": 0]]
         let extrasRoute = Convert.modifyRoute(routeOptions: options,
@@ -166,6 +171,12 @@ struct NavigationRegressionTests {
         extrasRoute.json = nil
         let extrasMap = Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(extrasRoute))
         let tolls = extrasMap["road_info"] as! [String: Any]
+        precondition((tolls["hazard"] as! [[String: Any]])[0]["value"] as? String == "curve")
+        precondition((tolls["fixed_speed_camera"] as! [Any]).isEmpty)
+        precondition((tolls["toll"] as! [[String: Any]])[0]["value"] as? String == "hgv")
+        let noPath = NavigationError.routeNotPossibleUnderRestrictions(message: "restricted", details: "{}")
+        precondition(NavigationBridgeError.flutterError(noPath).code == "ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS")
+        precondition(NavigationBridgeError.flutterError(OfflineEmissionClassError()).code == "OFFLINE_EMISSION_CLASS")
         precondition(tolls["toll_distance"] as? Int == 0)
         precondition((tolls["toll_cost"] as! [String: Any])["currency"] as? String == "USD")
         precondition((tolls["toll_info"] as! [[String: Any]]).count == 1)

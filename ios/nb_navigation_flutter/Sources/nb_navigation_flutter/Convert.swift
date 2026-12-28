@@ -119,6 +119,13 @@ public class Convert {
             guard let classes = value as? [String] else { return nil }
             routeOptions.emissionClasses = classes.map { NBNavigationEmissionClass(rawValue: $0) }
         }
+        if let value = options["fuelType"] as? String {
+            routeOptions.fuelType = NBNavigationFuelType(rawValue: value)
+        }
+        if let value = options["tunnelRestrictionCode"] as? String {
+            guard let code = NBTunnelRestrictionCode(code: value) else { return nil }
+            routeOptions.tunnelRestrictionCode = code
+        }
         if let value = options["honorRestrictions"], !(value is NSNull) {
             guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
             routeOptions.honorRestrictions = number.boolValue
@@ -226,6 +233,8 @@ public class Convert {
         options["truckAxleLoad"] = routeOptions.truckAxleLoad
         options["truckAxleCount"] = routeOptions.truckAxleCount == 0 ? nil : routeOptions.truckAxleCount
         options["emissionClasses"] = routeOptions.emissionClasses.map { $0.rawValue }
+        options["fuelType"] = routeOptions.fuelType?.rawValue
+        options["tunnelRestrictionCode"] = routeOptions.tunnelRestrictionCode.code
         options["honorRestrictions"] = routeOptions.honorRestrictions
         options["prefer"] = routeOptions.prefer.description
         options["truckType"] = routeOptions.truckTypes.description.components(separatedBy: "|")

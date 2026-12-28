@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nextbillion-ai/maps-ios-distribution",
       "state" : {
-        "revision" : "288125ef39dec22298377dc728f918dbf033c374",
-        "version" : "2.4.0"
+        "revision" : "8c9fe4f3b8b813942f24955740b9fef01f3af340",
+        "version" : "2.5.0"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nextbillion-ai/navigation-ios-distribution",
       "state" : {
-        "revision" : "4b4d7151985a88dfcfc7b07cc0da3f694f73ac3c",
-        "version" : "4.2.0"
+        "revision" : "82fe570a1546330eb6364bdc4fad3eebab9005fc",
+        "version" : "4.3.0"
       }
     },
     {

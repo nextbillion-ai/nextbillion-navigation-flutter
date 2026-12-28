@@ -3,12 +3,12 @@ Copyright (c) 2024, NextBillion.ai Pte. Ltd.
 
 This software includes the following third-party components:
 
-1. Flutter SDK (>=3.24.0)
+1. Flutter SDK (>=3.41.0)
    Copyright (c) 2014-2024 The Flutter Authors
    License: BSD 3-Clause License
    https://github.com/flutter/flutter/blob/master/LICENSE
 
-2. nb_maps_flutter (4.0.3)
+2. nb_maps_flutter (4.1.0)
    Copyright (c) 2024 NextBillion.ai Pte. Ltd.
    License: BSD 3-Clause License
    https://github.com/nextbillion-ai/nextbillion-maps-flutter/blob/main/LICENSE

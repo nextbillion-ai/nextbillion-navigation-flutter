@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md#offline-navigation) · [Try the example](#try-the-example) · [Download regions](#download-regions) · [Request an offline route](#request-an-offline-route) · [Troubleshooting](#troubleshooting)
 
-On Android and iOS, use **TomTom** and `NBNavigation.offline` to prepare the trip.
+On Android and iOS, use **TomTom** or **TomTom Orbis** with `NBNavigation.offline` to prepare the trip.
 The **routing network** lets the device calculate routes. **Map tiles** and
 cached style resources let it display the map. Check both before disconnecting.
 
@@ -23,7 +23,7 @@ flutter run --dart-define=ACCESS_KEY=YOUR_ACCESS_KEY
 You can also run `flutter run` and enter the key on the home screen.
 
 1. Open **Full Navigation Experience Example**. Under **Settings → Online & offline**,
-   select **TomTom** and tap **Apply**. MapTiler supports online use only.
+   select **TomTom** or **TomTom Orbis** and tap **Apply**. MapTiler supports online use only.
 2. Tap the download icon in the top bar or open **Offline maps management**
    from the home screen. In **Regions**, choose **United States** and search
    for **Lexington, Virginia** by region ID `6148`. Verify the name and
@@ -88,9 +88,9 @@ Future<void> prepareOffline() async {
 
 Use the Navigation SDK to manage both datasets. Mixing these operations with
 Maps Flutter's `RegionalOffline` manager can interfere with navigation downloads.
-The native SDK manages storage and catalog caches. On iOS, Navigation 4.2.0 and
-[Maps Flutter 4.0.3](https://pub.dev/packages/nb_maps_flutter/versions/4.0.3)
-share the same iOS Maps 2.4.0 Swift package.
+The native SDK manages storage and catalog caches. On iOS, Navigation 4.3.0 and
+[Maps Flutter 4.1.0](https://pub.dev/packages/nb_maps_flutter/versions/4.1.0)
+share the same iOS Maps 2.5.0 Swift package.
 
 ### Choose a routing policy
 
@@ -122,7 +122,7 @@ alongside the usable rows.
 ```dart
 Future<List<OfflineNavigationRegion>> loadRegions(String country) async {
   if (!await offline.isMapDownloadSupported()) {
-    throw StateError('Switch to TomTom before downloading regions.');
+    throw StateError('Switch to TomTom or TomTom Orbis before downloading regions.');
   }
   await offline.syncRegions(countries: [country]);
   final catalog = await offline.fetchRegions(country: country);
@@ -298,21 +298,51 @@ Future<void> simulateOfflineTrip() async {
 
 - Decode route and step geometry using `route.effectiveGeometryPrecision`.
   Local routes can return `polyline6` even when `polyline` was requested.
-- Full Navigation sends `left_turn`, `right_turn` and `geofence_id:ID` only
-  when online Flexible routing is possible and the fastest route is selected.
-  Offline mode retains those preferences and omits them from requests.
-  Mixed modes keep them for the online provider and warn on an offline result.
-  Use `bbox:south,west,north,east` for an offline rectangular exclusion.
-- For trucks, `hazmatType` accepts all thirteen `SupportedHazmatType` values.
-  The offline engine maps cargo classes to local road restrictions. Set
-  `truckAxleCount` separately from vehicle dimensions. Use online Flexible
-  routing for `emissionClasses` (`euro0`–`euro9`), `honorRestrictions` and
-  [toll details](../README.md#truck-routes-and-tolls).
+- Both providers support `left_turn` and `right_turn` avoidances. Geofence IDs
+  require online routing. Use `bbox:south,west,north,east` for offline exclusions.
+- Set `alternatives: true` to request alternatives. The default upper bound is three.
+- Offline trucks use the highest selected emission class and support
+  `fuelType`, `honorRestrictions`, hazardous cargo and ADR tunnel restrictions.
+  With Flexible truck routing, omit `tunnelRestrictionCode` to derive it from cargo
+  or set a code such as `TunnelRestrictionCode.bd` for B|D. Cars with effective
+  emission classes require online routing even under a mixed policy.
+- Request `SupportedRoadInfo.toll` for segments and `tollDistance` for meters.
+  Cost and toll locations require online routing. Offline routes support
+  `hazard` and `fixedSpeedCamera`. Read `route.toll?.segments`, `route.hazards`
+  and `route.fixedSpeedCameras`. An empty list means no matches. Null means
+  unavailable or unrequested, including toll distance without segment coverage.
 - Check `route.restrictionViolations` or `response.errorDetails?['restrictionViolations']`
   for service-reported restrictions. Cached routes and iOS fused reroutes
   preserve these fields and the request parameters.
-- For curb arrivals, review the [Android 3.2.0 offline indexing limitation](../README.md#fetch-routes)
-  before using `approaches` with intermediate stops.
+- For curb arrivals, pass [one entry per stop after the origin](../README.md#fetch-routes).
+- An online reroute returning HTTP 422 stops retries and offline fallback.
+  An earlier offline data version mismatch can take priority. Check for
+  `OFFLINE_DATA_VERSION_MISMATCH`, `ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS`
+  and `OFFLINE_EMISSION_CLASS` in route response error details.
+
+### Upgrade road data and switch providers
+
+The 1.12 engine requires compatible road data. Connect before the first trip
+to resolve the current release and update regions marked `routingUpdateAvailable`.
+An old boundary or installed map can remain visible while road data needs an
+update. Check the installed data and run an offline-only route before disconnecting.
+
+Choose the tile server before initialization if possible. To switch at runtime,
+stop navigation and route requests, close download pages and pause active
+downloads first. The switch changes the tile server for every map in the process.
+
+```dart
+final offline = NBNavigation.offline;
+final engine = await offline.getDataEngineVersion();
+await offline.switchOfflineDataSource(OfflineDataSource.tomTomOrbis);
+final provider = await offline.getCurrentOfflineDataSource();
+final countries = await offline.listCountries();
+```
+
+Each provider keeps its own downloads. Rebuild map overlays and reload regional
+IDs and routes after switching. A failed initialization can leave the tile server
+changed. Check the provider before retrying. Use the SDK defaults or a configuration
+that matches the selected provider.
 
 ## Troubleshooting
 

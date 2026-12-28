@@ -95,6 +95,8 @@ class _FullNavigationState extends State<FullNavigationExample>
     try {
       previous = await sdk.getConfiguration();
       final saved = await store.read(NavigationSettings.file);
+      settings.flags['orbis'] = await sdk.getCurrentOfflineDataSource() ==
+          OfflineDataSource.tomTomOrbis;
       if (saved != null) {
         next = NavigationSettings(saved);
       } else {
@@ -165,6 +167,7 @@ class _FullNavigationState extends State<FullNavigationExample>
     final keepRoute = routes.isNotEmpty &&
         endpoints == null &&
         source == null &&
+        settings.tileServer == next.tileServer &&
         settings.source == next.source &&
         jsonEncode(request) ==
             jsonEncode(next.request(
@@ -177,15 +180,14 @@ class _FullNavigationState extends State<FullNavigationExample>
     try {
       previous ??= await sdk.getConfiguration();
       if (!mounted) return;
-      if (source != null) {
+      final switchProvider = next.tomTom && next.provider != settings.provider;
+      if (source != null && !switchProvider) {
         try {
           await initialization;
         } catch (_) {
           /* A failed initialization can be retried with the new source. */
         }
         if (!mounted) return;
-        await updates?.cancel();
-        updates = null;
         refresh?.cancel();
         initialization = null;
         if (!mounted) return;
@@ -194,24 +196,54 @@ class _FullNavigationState extends State<FullNavigationExample>
         await store.write('data-source', source);
         if (!mounted) return;
       }
-      if (next.tomTom != settings.tomTom) {
-        final ok = await NBNavigation.switchTileServer(
-            server: next.tomTom
-                ? WellKnownTileServer.nbTomtom
-                : WellKnownTileServer.nbMapTiler);
-        if (!ok) throw StateError('Unable to switch the tile server.');
-        if (!mounted && !next.tomTom) {
-          await NBNavigation.switchTileServer(
-              server: WellKnownTileServer.nbTomtom);
-          return;
+      if (next.tileServer != settings.tileServer) {
+        try {
+          await initialization;
+        } catch (_) {
+          // A provider change can recover from a failed initialization.
         }
+        if (!mounted) return;
+        if (switchProvider) {
+          final config = source != null
+              ? OfflineTestStore.configurationFromJson(source)
+              : await store.dataConfiguration();
+          try {
+            await sdk.switchOfflineDataSource(next.provider,
+                configuration: config);
+          } on PlatformException {
+            // The SDK can change the tile server before initialization fails.
+            final current = await sdk.getCurrentOfflineDataSource();
+            if (mounted && current != settings.provider) {
+              setState(() {
+                settings.flags['mapTiler'] = false;
+                settings.flags['orbis'] =
+                    current == OfflineDataSource.tomTomOrbis;
+                initialization = null;
+                offlineReady = false;
+                map = GlobalKey<TripMapState>();
+              });
+            }
+            rethrow;
+          }
+          if (source != null) await store.write('data-source', source);
+        } else {
+          final ok =
+              await NBNavigation.switchTileServer(server: next.tileServer);
+          if (!ok) throw StateError('Unable to switch the tile server.');
+        }
+        // The native provider switch reattaches the shared progress stream.
+        refresh?.cancel();
         initialization = null;
         offlineReady = false;
+        if (!mounted && !next.tomTom) {
+          await NBNavigation.switchTileServer(server: settings.tileServer);
+          return;
+        }
       }
       if (!mounted) return;
       setState(() {
         if (source != null ||
-            next.tomTom != settings.tomTom ||
+            next.tileServer != settings.tileServer ||
             next.lineColor != settings.lineColor ||
             next.lineScale != settings.lineScale ||
             next.style != settings.style ||
@@ -286,7 +318,8 @@ class _FullNavigationState extends State<FullNavigationExample>
           context: context,
           builder: (ctx) => AlertDialog(
                   title: const Text('Switch to TomTom?'),
-                  content: const Text('Offline maps require TomTom.'),
+                  content: const Text(
+                      'Offline maps require TomTom or TomTom Orbis.'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx),
@@ -455,7 +488,10 @@ class _FullNavigationState extends State<FullNavigationExample>
       setState(() {
         result = response;
         if (routes.isEmpty) {
-          error = redactOfflineText(response.message ?? 'No route found');
+          error =
+              response.errorDetails?['code'] == 'OFFLINE_DATA_VERSION_MISMATCH'
+                  ? 'Update the road network for this trip in Offline Maps.'
+                  : redactOfflineText(response.message ?? 'No route found');
         }
       });
     } catch (e) {
@@ -543,9 +579,11 @@ class _FullNavigationState extends State<FullNavigationExample>
           .catchError((Object _) {}));
     }
     if (!settings.tomTom) {
-      unawaited(
-          NBNavigation.switchTileServer(server: WellKnownTileServer.nbTomtom)
-              .catchError((Object _) => false));
+      unawaited(NBNavigation.switchTileServer(
+              server: settings.enabled('orbis')
+                  ? WellKnownTileServer.nbTomtomOrbis
+                  : WellKnownTileServer.nbTomtom)
+          .catchError((Object _) => false));
     }
     super.dispose();
   }
@@ -676,8 +714,7 @@ class _FullNavigationState extends State<FullNavigationExample>
           const ListTile(
               dense: true,
               leading: Icon(Icons.info_outline),
-              title: Text(
-                  'Offline routes ignore left turn, right turn and geofence ID avoidances.')),
+              title: Text('Offline routes ignore geofence ID avoidances.')),
         if (routes[selected].toll case final toll?)
           TollSummary(toll: toll, unit: unit),
         if (routes.length > 1)

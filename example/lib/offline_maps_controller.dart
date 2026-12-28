@@ -112,7 +112,7 @@ class OfflineMapsController extends ChangeNotifier {
     try {
       networkPolicy = (await sdk.getConfiguration()).networkPolicy;
       if (!await sdk.isMapDownloadSupported()) {
-        throw StateError('Offline maps require the TomTom tile server.');
+        throw StateError('Offline maps require TomTom or TomTom Orbis.');
       }
       await sdk.initialize(configuration: await _store.dataConfiguration());
       if (_disposed) return;

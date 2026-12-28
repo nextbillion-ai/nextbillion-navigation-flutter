@@ -86,10 +86,12 @@ class DirectionsRoute {
   Map<String, dynamic>? roadInfo;
 
   /// A typed snapshot of the toll fields in [roadInfo], or null if absent.
-  ///
-  /// Read again after editing [roadInfo]. The native JSON and cached routes
-  /// continue to store these fields only under `road_info`.
   RouteToll? get toll => RouteToll._fromRoadInfo(roadInfo);
+
+  /// Geometry-indexed events. Null means unavailable, an empty list means no matches.
+  List<RoadInfoPoint>? get hazards => _roadPoints(roadInfo?['hazard']);
+  List<RoadInfoPoint>? get fixedSpeedCameras =>
+      _roadPoints(roadInfo?['fixed_speed_camera']);
 
   List<RouteRestrictionViolation>? restrictionViolations;
 

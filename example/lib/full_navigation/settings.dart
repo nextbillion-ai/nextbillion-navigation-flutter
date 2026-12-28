@@ -30,11 +30,15 @@ class TruckOptions {
   TruckOptions([Map json = const {}])
       : axleCount = json['count'],
         axleLoad = json['load'],
+        fuel = SupportedFuelType.fromValue(json['fuel']),
+        tunnel = TunnelRestrictionCode.fromValue(json['tunnel']),
         prefer = json['prefer'] ?? false,
         types = _selection(SupportedTruckType.values, json['types']),
         cargo = _selection(SupportedHazmatType.values, json['cargo']);
   int? axleCount;
   num? axleLoad;
+  SupportedFuelType? fuel;
+  TunnelRestrictionCode? tunnel;
   bool prefer;
   final Set<SupportedTruckType> types;
   final Set<SupportedHazmatType> cargo;
@@ -42,6 +46,8 @@ class TruckOptions {
   Map<String, dynamic> toJson() => {
         'count': axleCount,
         'load': axleLoad,
+        'fuel': fuel?.name,
+        'tunnel': tunnel?.code,
         'prefer': prefer,
         'types': types.map((v) => v.name).toList(),
         'cargo': cargo.map((v) => v.name).toList(),
@@ -162,6 +168,36 @@ class NavigationSettings {
         'tunnel',
       }.contains(key);
   bool get tomTom => !enabled('mapTiler');
+  OfflineDataSource get provider => enabled('orbis')
+      ? OfflineDataSource.tomTomOrbis
+      : OfflineDataSource.tomTom;
+  WellKnownTileServer get tileServer => !tomTom
+      ? WellKnownTileServer.nbMapTiler
+      : enabled('orbis')
+          ? WellKnownTileServer.nbTomtomOrbis
+          : WellKnownTileServer.nbTomtom;
+
+  bool get supportsEmissions => onlineFlexible || vehicle == Vehicle.truck;
+  bool get supportsRestrictions =>
+      flexible &&
+      (online ||
+          vehicle == Vehicle.truck ||
+          vehicle == Vehicle.car ||
+          vehicle == Vehicle.taxi);
+
+  bool supportsInfo(SupportedRoadInfo field) => switch (field) {
+        SupportedRoadInfo.maxSpeed => true,
+        SupportedRoadInfo.truckRoute => vehicle == Vehicle.truck,
+        SupportedRoadInfo.tollCost ||
+        SupportedRoadInfo.tollInfo =>
+          onlineFlexible,
+        SupportedRoadInfo.hazard ||
+        SupportedRoadInfo.fixedSpeedCamera =>
+          source != NavigationRouteMode.onlineOnly,
+        SupportedRoadInfo.toll ||
+        SupportedRoadInfo.tollDistance =>
+          onlineFlexible || source != NavigationRouteMode.onlineOnly,
+      };
 
   // MapTiler is online only. Keep the chosen mode for a switch back to TomTom.
   NavigationRouteMode get source =>
@@ -192,10 +228,7 @@ class NavigationSettings {
     'tunnel'
   ];
 
-  static bool onlineOnlyAvoid(String value) =>
-      value == 'left_turn' ||
-      value == 'right_turn' ||
-      value.startsWith('geofence_id:');
+  static bool onlineOnlyAvoid(String value) => value.startsWith('geofence_id:');
 
   // Mixed policies share one request. Keep online options for the online
   // provider and check the actual route source when presenting the result.
@@ -212,11 +245,7 @@ class NavigationSettings {
     final isTruck = vehicle == Vehicle.truck;
     final preferred = isTruck && truck.prefer;
     final avoids = avoid.where(supportsAvoid).toList();
-    final info = roadInfo
-        .where((v) =>
-            v == SupportedRoadInfo.maxSpeed ||
-            onlineFlexible && (v != SupportedRoadInfo.truckRoute || isTruck))
-        .toList();
+    final info = roadInfo.where(supportsInfo).toList();
     return RouteRequestParams(
       origin: stops.first.point,
       destination: stops.last.point,
@@ -254,9 +283,11 @@ class NavigationSettings {
               ? access
               : null,
       roadInfo: info,
-      honorRestrictions: onlineFlexible ? enabled('honor') : null,
+      honorRestrictions: supportsRestrictions ? enabled('honor') : null,
       emissionClasses:
-          onlineFlexible && emissions.isNotEmpty ? emissions.toList() : null,
+          supportsEmissions && emissions.isNotEmpty ? emissions.toList() : null,
+      fuelType: isTruck ? truck.fuel : null,
+      tunnelRestrictionCode: isTruck ? truck.tunnel : null,
       truckSize: isTruck ? profile?.size : null,
       truckWeight: isTruck ? profile?.weight : null,
       truckAxleCount: isTruck ? truck.axleCount : null,

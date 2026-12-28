@@ -70,7 +70,10 @@ class _OfflineNavigationExampleState extends State<OfflineNavigationExample>
       if (!mounted) return;
       final supported = await _offline.isMapDownloadSupported();
       if (!mounted) return;
-      if (!supported) throw StateError('Regional offline maps require TomTom.');
+      if (!supported) {
+        throw StateError(
+            'Regional offline maps require TomTom or TomTom Orbis.');
+      }
       final page = await _offline.beginDownloadPage();
       if (!mounted) {
         await _offline.endDownloadPage(page);

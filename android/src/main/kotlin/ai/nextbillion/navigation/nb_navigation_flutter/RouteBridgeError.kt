@@ -1,6 +1,8 @@
 package ai.nextbillion.navigation.nb_navigation_flutter
 
 import ai.nextbillion.navigation.ui.NBNavigation
+import ai.nextbillion.navigation.core.offline.NavigationException
+import ai.nextbillion.navigation.core.routefetcher.OfflineEmissionClassException
 import ai.nextbillion.navigation.core.routefetcher.NavigationRouteException
 import ai.nextbillion.maps.exceptions.NbmapConfigurationException
 import org.json.JSONObject
@@ -18,9 +20,17 @@ internal object RouteBridgeError {
         var message = native.message
         var status: Int? = null
         var engineCode: String? = null
+        var routingFailure: String? = null
         val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
         var cause: Throwable? = error
         while (cause != null && seen.add(cause)) {
+            when (cause) {
+                is NavigationException.RouteNotPossibleUnderRestrictions -> {
+                    routingFailure = "ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS"
+                }
+                is OfflineEmissionClassException -> routingFailure = "OFFLINE_EMISSION_CLASS"
+                is NavigationException.DataVersionMismatch -> routingFailure = "OFFLINE_DATA_VERSION_MISMATCH"
+            }
             if (cause is NbmapConfigurationException) {
                 code = "ENGINE_NOT_INITIALIZED"
                 message = "Initialize the NextBillion account first"
@@ -67,7 +77,10 @@ internal object RouteBridgeError {
             }
             cause = cause.cause
         }
-        if (status != null && status in 400..599) code = "HTTP_ERROR"
+        if (routingFailure != null) {
+            code = routingFailure
+            status = null
+        } else if (status != null && status in 400..599) code = "HTTP_ERROR"
         return mapOf("message" to message, "errorCode" to (status ?: numericCode(code)),
             "errorDetails" to mapOf("code" to code, "nativeCode" to native.code.name,
                 "nativeEngineCode" to engineCode,

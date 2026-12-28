@@ -11,11 +11,12 @@ class RouteRequestParams {
   /// The destination point of route request.
   LatLng destination;
 
+  /// Upper bound on alternatives when [alternatives] is true. Defaults to three.
   int? altCount;
 
   /// Whether to try to return alternative routes (true) or not (false, default). An alternative
   /// route is a route that is significantly different than the fastest route, but also still
-  /// reasonably fast. Such a route does not exist in all circumstances. Up to two alternatives may
+  /// reasonably fast. Such a route does not exist in all circumstances. Up to three alternatives may
   /// be returned.
   /// The default is false.
   bool? alternatives;
@@ -41,9 +42,9 @@ class RouteRequestParams {
   /// - Possible values:
   ///   `toll`, `highway`, `ferry`, `sharp_turn`, `uturn`, `service_road`, `tunnel`,
   ///   `left_turn`, `right_turn`, `bbox`, `geofence_id`, `none`.
-  /// - `left_turn`, `right_turn` and `geofence_id:ID` apply only to online
-  ///   routes. When a mixed routing policy returns an offline route, the
-  ///   offline engine ignores these entries. Offline routing supports `bbox`.
+  /// - Left and right turns can be avoided online and offline. Geofence IDs
+  ///   require online routing.
+  ///   Offline routing supports `bbox`.
   /// - By default (when not provided), `[ferry]` is avoided.
   /// - When specified, **only** the mentioned types will be avoided.
   ///
@@ -175,11 +176,16 @@ class RouteRequestParams {
   /// Axle count, including trailers. The native Flexible API accepts 2..20.
   int? truckAxleCount;
 
-  /// Online Flexible API emission classes. Native SDKs omit these offline.
+  /// Offline trucks use the highest requested class. Cars require online routing.
   List<SupportedEmissionClass>? emissionClasses;
 
-  /// Online Flexible API restriction policy; the SDK defaults to false.
-  /// Offline engines currently omit this online-only policy.
+  /// Flexible routing fuel type. Applied offline for trucks only.
+  SupportedFuelType? fuelType;
+
+  /// Explicit ADR tunnel rule for Flexible trucks, independent of other cargo restrictions.
+  TunnelRestrictionCode? tunnelRestrictionCode;
+
+  /// Restriction policy for Flexible routes, including offline cars and trucks.
   bool? honorRestrictions;
 
   /// Possible values are: [taxi], [hov]
@@ -193,7 +199,10 @@ class RouteRequestParams {
   /// - [SupportedRoadInfo.truckRoute] - Include truck route information
   /// - [SupportedRoadInfo.tollDistance] - Distance on tolled roads in meters
   /// - [SupportedRoadInfo.tollCost] - Estimated minimum and maximum charges
-  /// - [SupportedRoadInfo.tollInfo] - Toll names and locations
+  /// - [SupportedRoadInfo.tollInfo] - Online toll names and locations
+  /// - [SupportedRoadInfo.toll] - Toll segments
+  /// - [SupportedRoadInfo.hazard] - Offline hazard points
+  /// - [SupportedRoadInfo.fixedSpeedCamera] - Offline fixed camera points
   ///
   /// Read toll results from [DirectionsRoute.toll] on each returned route.
   ///
@@ -257,6 +266,8 @@ class RouteRequestParams {
     this.truckAxleLoad,
     this.truckAxleCount,
     this.emissionClasses,
+    this.fuelType,
+    this.tunnelRestrictionCode,
     this.honorRestrictions,
     this.allow,
     this.roadInfo = const [SupportedRoadInfo.maxSpeed],
@@ -347,7 +358,10 @@ class RouteRequestParams {
       altCount: map['altCount'] as int?,
       alternatives: map['alternatives'] as bool?,
       avoid: (map['avoid'] as List<dynamic>?)
-          ?.map((x) => SupportedAvoid.fromValue(x as String?))
+          ?.map((x) => SupportedAvoid.values
+              .where((e) => e.description == x)
+              .firstOrNull)
+          .whereType<SupportedAvoid>()
           .toList(),
       avoidType: (map['avoid'] as List?)?.map((x) => x.toString()).toList() ??
           (map['avoidType'] as List?)?.map((x) => x.toString()).toList() ??
@@ -384,6 +398,9 @@ class RouteRequestParams {
               SupportedEmissionClass.fromValue(value as String?))
           .whereType<SupportedEmissionClass>()
           .toList(),
+      fuelType: SupportedFuelType.fromValue(map['fuelType'] as String?),
+      tunnelRestrictionCode: TunnelRestrictionCode.fromValue(
+          map['tunnelRestrictionCode'] as String?),
       honorRestrictions: map['honorRestrictions'] as bool?,
       allow: map['allow'] as String?,
       roadInfo: (map['roadInfo'] as List<dynamic>?)
@@ -405,7 +422,9 @@ class RouteRequestParams {
     return _mergeRouteJson(_nativeJson, {
       'altCount': altCount,
       'alternatives': alternatives,
-      'avoid': avoidType?.isNotEmpty == true
+      // A decoded list is mirrored in the legacy field. Clearing the modern
+      // list must not resurrect that snapshot.
+      'avoid': avoidType?.isNotEmpty == true || _nativeJson?['avoid'] is List
           ? avoidType
           : avoid?.map((e) => e.description).toList(),
       'approaches': approaches?.map((e) => e.description).toList(),
@@ -429,6 +448,8 @@ class RouteRequestParams {
       'truckAxleLoad': truckAxleLoad,
       'truckAxleCount': truckAxleCount,
       'emissionClasses': emissionClasses?.map((value) => value.name).toList(),
+      'fuelType': fuelType?.name,
+      'tunnelRestrictionCode': tunnelRestrictionCode?.code,
       'honorRestrictions': honorRestrictions,
       'allow': allow,
       'roadInfo': roadInfo?.map((e) => e.description).toList(),

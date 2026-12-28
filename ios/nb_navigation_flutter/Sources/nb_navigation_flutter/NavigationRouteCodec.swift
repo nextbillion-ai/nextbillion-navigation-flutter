@@ -39,6 +39,16 @@ enum NavigationRouteCodec {
             var json = root["road_info"] as? [String: Any] ?? [:]
             json["max_speed"] = roadInfo.maxSpeed.map { ["offset": $0.offset, "length": $0.length, "value": $0.value] as [String: Any] }
             json["truck_route"] = roadInfo.truckRoute.map { ["offset": $0.offset, "length": $0.length, "value": $0.value] as [String: Any] }
+            func pointMap(_ point: RoadInfoPoint) -> [String: Any] {
+                var row: [String: Any] = ["offset": point.offset, "latitude": point.latitude, "longitude": point.longitude]
+                row["value"] = point.value
+                return row
+            }
+            json["hazard"] = roadInfo.hazard?.map(pointMap)
+            json["fixed_speed_camera"] = roadInfo.fixedSpeedCamera?.map(pointMap)
+            json["toll"] = roadInfo.toll?.map {
+                ["offset": $0.offset, "length": $0.length, "value": $0.value] as [String: Any]
+            }
             json["toll_distance"] = roadInfo.tollDistance
             json["toll_cost"] = roadInfo.tollCost.map {
                 ["minimum_toll_cost": $0.minimumTollCost, "maximum_toll_cost": $0.maximumTollCost,

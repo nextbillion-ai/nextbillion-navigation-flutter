@@ -39,25 +39,17 @@ class NavigationViewController {
         ));
       }
     });
-    if (onNavigationCancelling != null) {
-      _navViewPlatform
-          .setOnNavigationCancellingCallback(onNavigationCancelling);
-    }
-    if (arriveAtWaypointCallback != null) {
-      _navViewPlatform.setOnArriveAtWaypointCallback(arriveAtWaypointCallback);
-    }
-    if (onRerouteFromLocationCallback != null) {
-      _navViewPlatform
-          .setOnRerouteFromLocationCallback(onRerouteFromLocationCallback);
-    }
+    _bindCallbacks();
+  }
 
-    if (onRerouteAlongCallback != null) {
-      _navViewPlatform.setOnRerouteAlongCallback(onRerouteAlongCallback);
-    }
-
-    if (onRerouteFailureCallback != null) {
-      _navViewPlatform.setOnRerouteFailureCallback(onRerouteFailureCallback);
-    }
+  void _bindCallbacks() {
+    if (_disposal != null) return;
+    _navViewPlatform
+      ..setOnNavigationCancellingCallback(onNavigationCancelling)
+      ..setOnArriveAtWaypointCallback(arriveAtWaypointCallback)
+      ..setOnRerouteFromLocationCallback(onRerouteFromLocationCallback)
+      ..setOnRerouteAlongCallback(onRerouteAlongCallback)
+      ..setOnRerouteFailureCallback(onRerouteFailureCallback);
   }
 
   Future<void> dispose() => _disposal ??= _dispose();

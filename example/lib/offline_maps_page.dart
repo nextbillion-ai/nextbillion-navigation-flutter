@@ -243,7 +243,9 @@ class _OfflineMapsPageState extends State<OfflineMapsPage> {
                                       if (region.routingSizeBytes
                                           case final bytes?)
                                         'Routing ${_size(bytes)}',
-                                      if (_controller.isComplete(id))
+                                      if (_controller.needsUpdate(id))
+                                        'Update available'
+                                      else if (_controller.isComplete(id))
                                         'Downloaded',
                                     ].join(' · ')),
                                   );
@@ -365,10 +367,10 @@ class _OfflineMapsPageState extends State<OfflineMapsPage> {
                         subtitle: Text([
                           if (location.isNotEmpty) location,
                           if (sizes.isNotEmpty) sizes.join(' · '),
-                          if (_controller.isComplete(id))
-                            _controller.needsUpdate(id)
-                                ? 'Update available'
-                                : 'Downloaded',
+                          if (_controller.needsUpdate(id))
+                            'Update available'
+                          else if (_controller.isComplete(id))
+                            'Downloaded',
                         ].join('\n')),
                         trailing: _menu(id),
                         onTap: () => _preview(id),
