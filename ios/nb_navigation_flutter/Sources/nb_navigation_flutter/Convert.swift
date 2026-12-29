@@ -30,7 +30,10 @@ public class Convert {
     
     class func convertRouteRequestParams(arguments: Any?) -> NBNavRouteOptions? {
         guard let arguments = arguments as? String else { return nil }
-        let options = jsonStringToDictionary(arguments)
+        return routeOptions(from: jsonStringToDictionary(arguments))
+    }
+
+    private class func routeOptions(from options: [String: Any]) -> NBNavRouteOptions? {
         let mode = options["mode"] as? String
         guard let origin = convertWayPoint(point: options["origin"]),
               let destination = convertWayPoint(point: options["destination"]) else { return nil }
@@ -257,7 +260,11 @@ public class Convert {
                     var routes: [Route] = []
                     if let routeJsons = launcherConfig["routes"] as? [String], !routeJsons.isEmpty {
                         for jsonString in routeJsons {
-                            guard let route = modifyRoute(routeOptions: routeOptions, routeJson: jsonString) else { return ([], nil) }
+                            let payload = jsonStringToDictionary(jsonString)
+                            let embedded = payload["routeOptions"] as? [String: Any]
+                            let ownOptions = embedded.flatMap { Convert.routeOptions(from: $0) }
+                            guard let route = modifyRoute(routeOptions: ownOptions ?? routeOptions,
+                                                          json: payload) else { return ([], nil) }
                             routes.append(route)
                         }
                     } else {
@@ -276,7 +283,10 @@ public class Convert {
     }
     
     class func modifyRoute(routeOptions requested: NBNavRouteOptions, routeJson: String) -> Route? {
-        let json = jsonStringToDictionary(routeJson)
+        modifyRoute(routeOptions: requested, json: jsonStringToDictionary(routeJson))
+    }
+
+    private class func modifyRoute(routeOptions requested: NBNavRouteOptions, json: [String: Any]) -> Route? {
         // Cached routes can retain a five-decimal request while carrying
         // six-decimal offline geometry. Never mutate the other alternatives.
         let format: RouteShapeFormat

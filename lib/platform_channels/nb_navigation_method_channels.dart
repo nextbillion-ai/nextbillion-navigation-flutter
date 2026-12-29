@@ -54,8 +54,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
 
   DirectionsRouteResponse _handleRouteResult(
       Map<dynamic, dynamic> result, SupportedOption? requestedOption) {
-    final List<String> routeJson =
-        List<String>.from(result["routeResult"] as List<dynamic>? ?? []);
+    final routeJson = result["routeResult"] as List? ?? const [];
     final int? errorCode = result["errorCode"] as int?;
     final String? message = result["message"] as String?;
 
@@ -66,32 +65,45 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
             {};
 
     final List<DirectionsRoute> routes = [];
-    for (final json in routeJson) {
-      final routeMap = jsonDecode(json) as Map<String, dynamic>;
-      final nativeOptions = routeMap['routeOptions'];
-      // Older iOS bridges return the original request alongside routes whose
-      // offline geometry was encoded with a different format.
-      final format = nativeOptions is Map ? nativeOptions['geometry'] : null;
-      final options = {
-        if (routeRequest.isEmpty && nativeOptions is Map)
-          ...nativeOptions.cast<String, dynamic>(),
-        ...routeRequest,
-        if (format == 'polyline' || format == 'polyline6') 'geometry': format,
-      };
-      if (options.isNotEmpty) {
-        // Older Android bridges omitted the null fast-provider sentinel.
-        if (options['option'] == null && requestedOption != null) {
-          options['option'] = requestedOption.description;
+    final skipped = <int>[];
+    for (var i = 0; i < routeJson.length; i++) {
+      try {
+        final routeMap =
+            jsonDecode(routeJson[i] as String) as Map<String, dynamic>;
+        // The shared iOS options come from the first route. Use them only
+        // as defaults for bridges that omit per-route attributes.
+        final nativeOptions = routeMap['routeOptions'];
+        final options = {
+          ...routeRequest,
+          if (nativeOptions is Map) ...nativeOptions.cast<String, dynamic>(),
+        };
+        if (options.isNotEmpty) {
+          // Older Android bridges omitted the null fast-provider sentinel.
+          if (options['option'] == null && requestedOption != null) {
+            options['option'] = requestedOption.description;
+          }
+          routeMap['routeOptions'] = options;
         }
-        routeMap['routeOptions'] = options;
+        routes.add(DirectionsRoute.fromJson(routeMap));
+      } on Object catch (error) {
+        // Do not expose the payload or let one malformed alternative hide
+        // usable routes. Unrelated programming errors must still surface.
+        if (error is! FormatException &&
+            error is! ArgumentError &&
+            error is! TypeError &&
+            error is! AssertionError) {
+          rethrow;
+        }
+        skipped.add(i);
       }
-      routes.add(DirectionsRoute.fromJson(routeMap));
     }
+    final invalid = routes.isEmpty && skipped.isNotEmpty;
     return DirectionsRouteResponse(
         directionsRoutes: routes,
+        skippedRouteIndices: List.unmodifiable(skipped),
         message: message ??
             (routes.isEmpty && (errorCode == null || errorCode == 0)
-                ? 'No routes returned'
+                ? (invalid ? 'No valid routes returned' : 'No routes returned')
                 : null),
         errorCode: routes.isEmpty && (errorCode == null || errorCode == 0)
             ? -1
@@ -104,7 +116,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
         errorDetails: result['errorDetails'] is Map
             ? _offlineMap(result['errorDetails'])
             : routes.isEmpty && (errorCode == null || errorCode == 0)
-                ? {'code': 'NO_ROUTES'}
+                ? {'code': invalid ? 'INVALID_ROUTES' : 'NO_ROUTES'}
                 : null);
   }
 

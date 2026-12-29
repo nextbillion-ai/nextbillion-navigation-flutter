@@ -157,23 +157,19 @@ void main() {
           roadInfo: const [
             SupportedRoadInfo.toll,
             SupportedRoadInfo.tollDistance,
-            SupportedRoadInfo.hazard,
-            SupportedRoadInfo.fixedSpeedCamera,
           ],
         ));
         expect(result.routeSource, NavigationRouteSource.offline,
             reason: '${mode.name} error ${result.errorCode}');
         final cached =
             DirectionsRoute.fromJson(result.directionsRoutes.first.toJson());
-        expect(cached.hazards, isNotNull);
-        expect(cached.fixedSpeedCameras, isNotNull);
         expect(cached.toll?.segments, isNotNull);
         if (truck) {
           expect(cached.routeOptions!.fuelType, SupportedFuelType.diesel);
           expect(cached.routeOptions!.tunnelRestrictionCode,
               TunnelRestrictionCode.bd);
         }
-        debugPrint('FULL_NAV offline ${mode.name} and road events passed');
+        debugPrint('FULL_NAV offline ${mode.name} and toll segments passed');
       }
       expect(find.text('Embedded'), findsNothing);
       expect(find.text('Simulate'), findsOneWidget);

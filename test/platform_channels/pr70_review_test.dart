@@ -414,7 +414,10 @@ void main() {
         (_) async => {
               'routeResult': [jsonEncode(missing)]
             });
-    await expectLater(navigation.fetchRoute(params), throwsArgumentError);
+    final invalid = await navigation.fetchRoute(params);
+    expect(invalid.directionsRoutes, isEmpty);
+    expect(invalid.skippedRouteIndices, [0]);
+    expect(invalid.errorDetails?['code'], 'INVALID_ROUTES');
   });
 
   test('D-JS-03/04/05/06 leg replacement, deep copies and explicit nulls', () {
@@ -443,11 +446,12 @@ void main() {
         isFalse);
   });
 
-  test('D-JS-14 congestion accepts only integer levels', () {
+  test('D-JS-14 unknown congestion preserves the segment index', () {
     final json = routeJson()..['congestion'] = [0, 1, 2, 3, 4];
     expect(DirectionsRoute.fromJson(json).congestion!.length, 5);
-    json['congestion'] = [null];
-    expect(() => DirectionsRoute.fromJson(json), throwsA(isA<TypeError>()));
+    json['congestion'] = [null, 3];
+    expect(DirectionsRoute.fromJson(json).congestion,
+        [CongestionLevel.unknown, CongestionLevel.heavy]);
   });
 
   test('native unset truck weight does not invalidate a successful route', () {

@@ -150,18 +150,30 @@ void main() {
     expect(request.emissionClasses, [SupportedEmissionClass.euro6]);
     expect(
         request.roadInfo,
-        containsAll([
-          SupportedRoadInfo.hazard,
-          SupportedRoadInfo.fixedSpeedCamera,
+        unorderedEquals([
+          SupportedRoadInfo.maxSpeed,
+          SupportedRoadInfo.truckRoute,
           SupportedRoadInfo.toll,
-          SupportedRoadInfo.tollDistance
+          SupportedRoadInfo.tollDistance,
         ]));
-    expect(request.roadInfo, isNot(contains(SupportedRoadInfo.tollCost)));
     saved.mode = NavigationRouteMode.onlineOnly;
     expect(saved.request(stops, locale).roadInfo,
-        isNot(contains(SupportedRoadInfo.hazard)));
+        unorderedEquals(SupportedRoadInfo.values));
     saved.vehicle = Vehicle.car;
     expect(saved.request(stops, locale).tunnelRestrictionCode, isNull);
+  });
+
+  test('old road information preferences drop unpublished options', () {
+    final settings = NavigationSettings({
+      'roadInfo': ['hazard', 'toll', 'fixedSpeedCamera', 'maxSpeed'],
+    });
+    expect(
+        settings.toJson()['roadInfo'], unorderedEquals(['maxSpeed', 'toll']));
+    for (final mode in NavigationRouteMode.values) {
+      settings.mode = mode;
+      expect(settings.request(stops, locale).toJson()['roadInfo'],
+          unorderedEquals(['max_speed', 'toll']));
+    }
   });
 
   test('avoidances follow the effective route mode without losing preferences',

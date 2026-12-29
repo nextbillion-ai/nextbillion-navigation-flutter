@@ -32,54 +32,36 @@ class RouteToll {
     return RouteToll._(
       distance,
       cost is Map ? TollCost._fromJson(cost) : null,
-      locations is List
-          ? List.unmodifiable(
-              locations.whereType<Map>().map(TollInfo._fromJson))
-          : null,
-      segments is List
-          ? List.unmodifiable(segments
-              .whereType<Map>()
-              .where((m) =>
-                  m['offset'] is int &&
-                  m['length'] is int &&
-                  m['value'] is String)
-              .map((m) => RoadInfoTollSegment(m['offset'] as int,
-                  m['length'] as int, m['value'] as String)))
-          : null,
+      _roadRows(locations, TollInfo._fromJson),
+      _roadRows(
+          segments,
+          (m) => RoadInfoTollSegment(
+              _roadIndex(m['offset']),
+              _roadIndex(m['length']),
+              m['value'] is String ? m['value'] as String : null)),
     );
   }
 }
 
-/// Offset and length reference coordinates in the route geometry.
-class RoadInfoTollSegment {
-  final int offset;
-  final int length;
-  final String value;
-  const RoadInfoTollSegment(this.offset, this.length, this.value);
-}
-
-class RoadInfoPoint {
-  final int offset;
-  final double latitude;
-  final double longitude;
-  final String? value;
-  const RoadInfoPoint(this.offset, this.latitude, this.longitude, this.value);
-}
-
-List<RoadInfoPoint>? _roadPoints(Object? raw) {
+// Only an explicitly empty array means "no matches". Preserve partial
+// records and keep the original JSON available via DirectionsRoute.roadInfo.
+List<T>? _roadRows<T>(Object? raw, T Function(Map<dynamic, dynamic>) parse) {
   if (raw is! List) return null;
-  final points = <RoadInfoPoint>[];
-  for (final point in raw.whereType<Map>()) {
-    final offset = point['offset'];
-    final lat = _tollNumber(point['latitude']);
-    final lon = _tollNumber(point['longitude']);
-    final value = point['value'];
-    if (offset is int && lat != null && lon != null) {
-      points
-          .add(RoadInfoPoint(offset, lat, lon, value is String ? value : null));
-    }
-  }
-  return List.unmodifiable(points);
+  final rows = raw.whereType<Map>().map(parse).toList(growable: false);
+  return raw.isNotEmpty && rows.isEmpty ? null : List.unmodifiable(rows);
+}
+
+int? _roadIndex(Object? value) =>
+    value is num && value.isFinite && value >= 0 && value == value.toInt()
+        ? value.toInt()
+        : null;
+
+/// Offset and length reference route coordinates. Missing attributes stay null.
+class RoadInfoTollSegment {
+  final int? offset;
+  final int? length;
+  final String? value;
+  const RoadInfoTollSegment(this.offset, this.length, this.value);
 }
 
 /// The range of estimated toll charges, without currency conversion.

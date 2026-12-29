@@ -95,8 +95,8 @@ void main() {
       expect(p.emissionClasses, [SupportedEmissionClass.euro6]);
       expect(p.avoidType, ['left_turn', 'right_turn']);
       expect(p.approaches, [SupportedApproaches.curb]);
-      expect(cached.hazards!.single.value, 'curve');
-      expect(cached.fixedSpeedCameras, isEmpty);
+      expect(p.toJson()['roadInfo'], ['toll']);
+      expect(cached.roadInfo!.keys, ['toll']);
       expect(cached.toll!.segments!.single.length, 3);
       expect(cached.restrictionViolations!.single.vehicleValue, 4.2);
       expect(cached.effectiveGeometryPrecision, 6);

@@ -201,8 +201,6 @@ class RouteRequestParams {
   /// - [SupportedRoadInfo.tollCost] - Estimated minimum and maximum charges
   /// - [SupportedRoadInfo.tollInfo] - Online toll names and locations
   /// - [SupportedRoadInfo.toll] - Toll segments
-  /// - [SupportedRoadInfo.hazard] - Offline hazard points
-  /// - [SupportedRoadInfo.fixedSpeedCamera] - Offline fixed camera points
   ///
   /// Read toll results from [DirectionsRoute.toll] on each returned route.
   ///

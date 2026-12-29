@@ -307,10 +307,9 @@ Future<void> simulateOfflineTrip() async {
   or set a code such as `TunnelRestrictionCode.bd` for B|D. Cars with effective
   emission classes require online routing even under a mixed policy.
 - Request `SupportedRoadInfo.toll` for segments and `tollDistance` for meters.
-  Cost and toll locations require online routing. Offline routes support
-  `hazard` and `fixedSpeedCamera`. Read `route.toll?.segments`, `route.hazards`
-  and `route.fixedSpeedCameras`. An empty list means no matches. Null means
-  unavailable or unrequested, including toll distance without segment coverage.
+  Cost and toll locations require online routing. Read segments from
+  `route.toll?.segments`. An empty list means no matches. Null means
+  segment data was unavailable or unrequested.
 - Check `route.restrictionViolations` or `response.errorDetails?['restrictionViolations']`
   for service-reported restrictions. Cached routes and iOS fused reroutes
   preserve these fields and the request parameters.

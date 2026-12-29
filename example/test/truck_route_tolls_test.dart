@@ -14,10 +14,10 @@ void main() {
   late Map<String, dynamic> request;
   late Map<String, dynamic> response;
 
-  testWidgets('road information distinguishes absent and empty events',
+  testWidgets('road information distinguishes absent and empty toll fields',
       (tester) async {
     final route = DirectionsRoute(legs: [], roadInfo: {
-      'hazard': [],
+      'toll_info': [],
       'toll': [
         {'offset': 2, 'length': 4, 'value': 'hgv'}
       ],
@@ -27,14 +27,39 @@ void main() {
             body: SingleChildScrollView(
                 child: RouteRoadInfo(route: route, number: 1, fields: const {
       SupportedRoadInfo.toll,
-      SupportedRoadInfo.hazard,
-      SupportedRoadInfo.fixedSpeedCamera
+      SupportedRoadInfo.tollInfo,
+      SupportedRoadInfo.tollCost,
     })))));
     expect(find.text('No entries'), findsOneWidget);
     expect(find.text('Not returned'), findsOneWidget);
     await tester.tap(find.textContaining('Toll segments'));
     await tester.pumpAndSettle();
     expect(find.text('hgv'), findsOneWidget);
+  });
+
+  testWidgets('partial fees and segments are not displayed as missing or free',
+      (tester) async {
+    final route = DirectionsRoute(legs: [], roadInfo: {
+      'toll_distance': 0,
+      'toll_cost': {'maximum_toll_cost': 6.15, 'currency': 'USD'},
+      'toll': [
+        {'offset': 3, 'length': 2}
+      ],
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+                child: RouteRoadInfo(route: route, number: 1, fields: const {
+      SupportedRoadInfo.tollDistance,
+      SupportedRoadInfo.tollCost,
+      SupportedRoadInfo.toll,
+    })))));
+    expect(find.text('0 m'), findsOneWidget);
+    expect(find.text('Up to 6.15 USD'), findsOneWidget);
+    await tester.tap(find.text('Toll segments (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unknown applicability'), findsOneWidget);
+    expect(find.text('Offset 3 · Length 2'), findsOneWidget);
   });
 
   setUp(() {

@@ -159,6 +159,51 @@ struct NavigationRegressionTests {
         precondition(upgradedMap["language"] as? String == "zh-Hant-TW")
         print("PASS: new truck, emission, restriction, multi-hazmat and toll options survive Flutter codec")
 
+        func encodedRoadInfo(_ fields: [String: Any]) throws -> [String: Any] {
+            var raw = Convert.jsonStringToDictionary(json)
+            raw["road_info"] = fields
+            let payload = try JSONSerialization.data(withJSONObject: raw)
+            let route = Convert.modifyRoute(routeOptions: options,
+                routeJson: String(decoding: payload, as: UTF8.self))!
+            return Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(route))["road_info"] as! [String: Any]
+        }
+        let speedOnly = try encodedRoadInfo(["max_speed": [["offset": 0, "length": 1, "value": 50]]])
+        precondition(speedOnly["toll_info"] == nil && speedOnly["truck_route"] == nil)
+        let emptyLocations = try encodedRoadInfo(["toll_distance": 0, "toll_info": []])
+        precondition((emptyLocations["toll_info"] as? [Any])?.isEmpty == true)
+        let partial = try encodedRoadInfo([
+            "toll_distance": 550,
+            "toll_cost": ["maximum_toll_cost": 6.15, "currency": "USD"],
+            "toll_info": [["name": "Exit", "latitude": 0], ["name": "Gate", "latitude": 1, "longitude": 2]]
+        ])
+        let partialCost = partial["toll_cost"] as! [String: Any]
+        precondition(partialCost["minimum_toll_cost"] == nil && partialCost["maximum_toll_cost"] as? Double == 6.15)
+        let places = partial["toll_info"] as! [[String: Any]]
+        precondition(places.count == 2 && places[0]["longitude"] == nil)
+        print("PASS: missing, empty and partial road information remain distinct")
+
+        let laneJSON = json.replacingOccurrences(of: #""entry":[true,true,true]"#,
+            with: #""entry":[true],"lanes":[{"valid":true,"indications":["left"],"active":true,"valid_indication":"left"}]"#)
+        let laneRoute = Convert.modifyRoute(routeOptions: options, routeJson: laneJSON)!
+        let laneOutput = Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(laneRoute))
+        let laneLeg = (laneOutput["legs"] as! [[String: Any]])[0]
+        let laneStep = (laneLeg["steps"] as! [[String: Any]])[0]
+        let junction = (laneStep["intersections"] as! [[String: Any]])[0]
+        let laneData = (junction["lanes"] as! [[String: Any]])[0]
+        precondition(laneData["active"] as? Bool == true && laneData["valid_indication"] as? String == "left")
+        precondition(junction["entry"] as? [Bool] == [true])
+
+        let primaryOptions = #"{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","roadInfo":["max_speed"]}"#
+        let alternativeOptions = primaryOptions.replacingOccurrences(of: "max_speed", with: "toll_cost")
+        var alternativeJSON = Convert.jsonStringToDictionary(json)
+        alternativeJSON["routeOptions"] = Convert.jsonStringToDictionary(alternativeOptions)
+        let alternativeText = String(decoding: try JSONSerialization.data(withJSONObject: alternativeJSON), as: UTF8.self)
+        let launched = Convert.convertNavigationRoutes(arguments: ["routeOptions": primaryOptions,
+            "launcherConfig": ["route": json, "routes": [json, alternativeText]]])
+        precondition(launched.0.count == 2)
+        precondition(launched.0[0].routeOptions.roadInfo.map { $0.rawValue } == ["max_speed"])
+        precondition(launched.0[1].routeOptions.roadInfo.map { $0.rawValue } == ["toll_cost"])
+
         var extras = Convert.jsonStringToDictionary(json)
         extras["road_info"] = ["toll_distance": 0,
                                "hazard": [["offset": 0, "latitude": 38.5, "longitude": -120.2, "value": "curve"]],

@@ -125,4 +125,73 @@ void main() {
     expect((await result).directionsRoutes.single.routeOptions!.option,
         SupportedOption.fast);
   });
+
+  test('each alternative retains its own options and toll estimate', () async {
+    messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+              'routeOptions': {
+                ...options(),
+                'roadInfo': ['max_speed']
+              },
+              'routeResult': [
+                for (final amount in [0, 6.15])
+                  jsonEncode({
+                    if (amount != 0)
+                      'routeOptions': {
+                        'roadInfo': ['toll_cost']
+                      },
+                    'road_info': {
+                      'toll_cost': {
+                        'maximum_toll_cost': amount,
+                        'currency': 'USD'
+                      }
+                    },
+                    'legs': [],
+                  })
+              ],
+            });
+    final result = await navigation.fetchRoute(request());
+    expect(result.skippedRouteIndices, isEmpty);
+    final routes = result.directionsRoutes;
+    expect(routes.first.routeOptions!.roadInfo, [SupportedRoadInfo.maxSpeed]);
+    expect(routes.last.routeOptions!.roadInfo, [SupportedRoadInfo.tollCost]);
+    expect(routes.map((r) => r.toll!.tollCost!.maximumTollCost), [0, 6.15]);
+    expect(routes.last.toll!.tollCost!.currency, 'USD');
+  });
+
+  test('a malformed alternative does not hide other routes', () async {
+    final rows = <dynamic>[
+      jsonEncode({'legs': []}),
+      'not json',
+      null,
+      jsonEncode({
+        'restriction_violations': [
+          null,
+          {'type': 'height'}
+        ],
+        'congestion': [1, null, 3]
+      })
+    ];
+    messenger.setMockMethodCallHandler(
+        channel, (_) async => {'routeOptions': options(), 'routeResult': rows});
+    final result = await navigation.fetchRoute(request());
+    expect(result.skippedRouteIndices, [1, 2]);
+    expect(result.directionsRoutes.length, 2);
+    expect(result.errorCode, isNull);
+    final route = result.directionsRoutes.last;
+    expect(route.hasIncompleteRestrictions, isTrue);
+    expect(route.restrictionViolations!.last.type, 'height');
+    expect(route.congestion,
+        [CongestionLevel.low, CongestionLevel.unknown, CongestionLevel.heavy]);
+    expect(DirectionsRoute.fromJson(route.toJson()).hasIncompleteRestrictions,
+        isTrue);
+    rows
+      ..clear()
+      ..add('invalid');
+    final invalid = await navigation.fetchRoute(request());
+    expect(invalid.errorCode, -1);
+    expect(invalid.errorDetails?['code'], 'INVALID_ROUTES');
+    expect(invalid.skippedRouteIndices, [0]);
+  });
 }

@@ -38,37 +38,46 @@ void main() {
     expect(SupportedFuelType.fromValue('unsupported'), isNull);
   });
 
-  test('road events retain coordinates and distinguish missing and empty lists',
-      () {
+  test('legacy road events stay out of requests and restored road info', () {
+    const fields = [
+      'max_speed',
+      'truck_route',
+      'toll_distance',
+      'toll_cost',
+      'toll_info',
+      'toll'
+    ];
+    expect(SupportedRoadInfo.values.map((v) => v.description), fields);
+    final legacy = {
+      'hazard': [
+        {'offset': 2, 'value': 'sharp_curve'}
+      ],
+      'fixed_speed_camera': [],
+      'toll': [
+        {'offset': 3, 'length': 2, 'value': 'hgv'}
+      ],
+      'future_field': true,
+    };
     final route = DirectionsRoute.fromJson({
-      'routeOptions': options(),
+      'routeOptions': {
+        ...options(),
+        'roadInfo': ['hazard', 'toll', 'fixed_speed_camera']
+      },
       'legs': [],
-      'road_info': {
-        'hazard': [
-          {
-            'offset': 2,
-            'latitude': 0,
-            'longitude': -77.5,
-            'value': 'sharp_curve'
-          },
-        ],
-        'fixed_speed_camera': [],
-        'toll': [
-          {'offset': 3, 'length': 2, 'value': 'hgv'},
-        ],
-      }
+      'road_info': legacy,
     });
+    expect(route.routeOptions!.toJson()['roadInfo'], ['toll']);
+    expect(route.roadInfo!.keys, unorderedEquals(['toll', 'future_field']));
+    expect(legacy, contains('hazard'));
+    expect(legacy, contains('fixed_speed_camera'));
     final restored = DirectionsRoute.fromJson(route.toJson());
-    expect(restored.hazards!.single.value, 'sharp_curve');
-    expect(restored.hazards!.single.offset, 2);
-    expect(restored.hazards!.single.longitude, -77.5);
-    expect(restored.fixedSpeedCameras, isEmpty);
+    expect(restored.roadInfo, route.roadInfo);
     expect(restored.toll!.segments!.single.value, 'hgv');
     expect(restored.toll!.segments!.single.length, 2);
+    restored.roadInfo = {'toll': []};
+    expect(restored.toll!.segments, isEmpty);
     restored.roadInfo = {'toll_distance': 200};
     expect(restored.toll!.segments, isNull);
-    expect(restored.fixedSpeedCameras, isNull);
-    expect(restored.hazards, isNull);
   });
 
   test(

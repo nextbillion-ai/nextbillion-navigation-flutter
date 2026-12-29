@@ -361,7 +361,20 @@ for (final route in response.directionsRoutes) {
 Missing toll fields remain null. A reported zero and an empty list are
 preserved. Each `TollInfo` provides a name, latitude and longitude when
 available. Coordinates may represent a toll zone. Cached routes continue
-to store the original fields under `road_info`.
+to store the original fields under `road_info`. Read the estimated cost
+independently of the distance, locations and segments. A crossing can have
+a fee even when the reported distance is zero. A toll segment can have
+missing properties, so check its nullable fields before drawing it.
+
+`DirectionsRouteResponse.skippedRouteIndices` lists the original zero-based
+positions of malformed routes. Remaining routes keep their response order.
+Check `route.hasIncompleteRestrictions` before treating the restriction
+records as complete. Use `leg.congestion` for leg annotations and
+`route.congestion` for the overview. Their geometry indices can differ.
+
+Android omits the SDK access key from returned route options. Initialize the
+SDK before launching a restored route. Always remove credentials from old
+cached routes and avoid logging raw requests or responses.
 
 ## Start navigation
 We provide two ways to start navigation: `NavigationLauncherConfig` and `NBNavigationView` to launch the navigation UI.

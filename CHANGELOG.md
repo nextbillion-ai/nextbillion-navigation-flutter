@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
   removed by Maps Flutter. Remove calls to `getTelemetryEnabled` and `setTelemetryEnabled`.
 - Support switching regional navigation data between TomTom and TomTom Orbis.
   Check the 1.12 road data version and update incompatible regions before disconnecting.
-- Add fuel type, ADR tunnel codes, toll segments, hazards and fixed speed cameras.
+- Add fuel type, ADR tunnel codes and toll segments.
   Preserve the new fields through route caching and native reroutes.
 - Support offline turn avoidances and truck restrictions in Full Navigation.
   Report offline emission and restriction errors separately. Android now handles

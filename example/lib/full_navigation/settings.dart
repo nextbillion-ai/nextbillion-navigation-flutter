@@ -191,9 +191,6 @@ class NavigationSettings {
         SupportedRoadInfo.tollCost ||
         SupportedRoadInfo.tollInfo =>
           onlineFlexible,
-        SupportedRoadInfo.hazard ||
-        SupportedRoadInfo.fixedSpeedCamera =>
-          source != NavigationRouteMode.onlineOnly,
         SupportedRoadInfo.toll ||
         SupportedRoadInfo.tollDistance =>
           onlineFlexible || source != NavigationRouteMode.onlineOnly,

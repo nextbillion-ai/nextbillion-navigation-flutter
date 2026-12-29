@@ -2,6 +2,7 @@
 package ai.nextbillion.navigation.nb_navigation_flutter
 
 import ai.nextbillion.kits.directions.models.DirectionsRoute
+import ai.nextbillion.maps.Nextbillion
 import ai.nextbillion.maps.location.modes.RenderMode
 import ai.nextbillion.navigation.ui.NavLauncherConfig
 import android.text.TextUtils
@@ -17,6 +18,7 @@ object Convert {
     fun routeToJson(route: DirectionsRoute): String {
         val json = JSONObject(route.toJson())
         json.optJSONObject("routeOptions")?.let { options ->
+            options.remove("key")
             if (options.isNull("option") || options.optString("option") == "none") {
                 options.put("option", "fast")
             }
@@ -26,7 +28,14 @@ object Convert {
 
     /** Restore the native provider sentinel before launching a Dart route. */
     fun navigationRoute(json: String): DirectionsRoute {
-        val route = DirectionsRoute.fromJson(json)
+        // Cached routes and reroute callbacks never need to persist the SDK key.
+        val payload = JSONObject(json)
+        payload.optJSONObject("routeOptions")?.let { options ->
+            if (options.isNull("key")) {
+                options.put("key", Nextbillion.getAccessKey())
+            }
+        }
+        val route = DirectionsRoute.fromJson(payload.toString())
         val params = route.routeOptions() ?: return route
         return if (params.option() == "fast" || params.option() == "none") {
             route.toBuilder().routeOptions(params.toBuilder().option(null).build()).build()

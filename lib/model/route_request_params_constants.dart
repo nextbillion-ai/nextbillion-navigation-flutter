@@ -334,9 +334,9 @@ enum SupportedRoadInfo {
 
   /// Request toll names and locations.
   tollInfo,
-  toll,
-  hazard,
-  fixedSpeedCamera;
+
+  /// Request segments of the route on toll roads.
+  toll;
 
   static SupportedRoadInfo? fromValue(String? s) => switch (s) {
         "max_speed" => maxSpeed,
@@ -345,8 +345,6 @@ enum SupportedRoadInfo {
         "toll_cost" => tollCost,
         "toll_info" => tollInfo,
         "toll" => toll,
-        "hazard" => hazard,
-        "fixed_speed_camera" => fixedSpeedCamera,
         _ => null,
       };
 
@@ -357,7 +355,5 @@ enum SupportedRoadInfo {
         SupportedRoadInfo.tollCost => "toll_cost",
         SupportedRoadInfo.tollInfo => "toll_info",
         SupportedRoadInfo.toll => "toll",
-        SupportedRoadInfo.hazard => "hazard",
-        SupportedRoadInfo.fixedSpeedCamera => "fixed_speed_camera",
       };
 }

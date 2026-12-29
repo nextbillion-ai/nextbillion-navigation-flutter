@@ -31,6 +31,8 @@ class RouteBridgeErrorTest {
             .routeOptions(params).geometry("_izlhA~rlgdF_{geC~ywl@").geometryPrecision(6).build()
         val encoded = Convert.routeToJson(offline)
         assertEquals(6, JSONObject(encoded).getInt("geometry_precision"))
+        assertFalse(JSONObject(encoded).getJSONObject("routeOptions").has("key"))
+        assertEquals(Nextbillion.getAccessKey(), Convert.navigationRoute(encoded).routeOptions()!!.key())
         val restored = Convert.navigationRoute(encoded)
         assertEquals("polyline", restored.routeOptions()!!.geometry())
         assertEquals(6, restored.precision())
