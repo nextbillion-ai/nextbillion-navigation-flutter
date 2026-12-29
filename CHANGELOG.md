@@ -2,25 +2,56 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## [4.1.0] - 2026-12-29
+
+### Breaking Changes
+
+- Remove `MapController.getTelemetryEnabled` and `MapController.setTelemetryEnabled`
+  to match Maps Flutter 4.1.0. Remove calls to these methods before upgrading.
+
+### Added
+
+- Switch regional maps and routing data between TomTom and TomTom Orbis on
+  Android and iOS with `NBNavigation.offline.switchOfflineDataSource`. Each
+  provider keeps its own downloads. Use `getCurrentOfflineDataSource()` to
+  check the active provider.
+- Set `NavigationLauncherConfig.speedometerStyle` to `SpeedometerStyle.circle`
+  (default) or `SpeedometerStyle.square` when starting full-screen or embedded
+  navigation. Use `showSpeedometer` to control visibility independently.
+- Add `RouteRequestParams.fuelType` and `tunnelRestrictionCode` for Flexible
+  routing. Offline fuel selection and ADR tunnel codes apply to trucks.
+- Request toll segments with `SupportedRoadInfo.toll` and read them from
+  `DirectionsRoute.toll?.segments` alongside toll distance, costs and locations.
+- Expose `DirectionsRouteResponse.skippedRouteIndices` for malformed routes
+  and `DirectionsRoute.hasIncompleteRestrictions` for unreadable restrictions.
+
+### Changed
 
 - Upgrade Android Navigation and the example developer component to 3.3.0,
   iOS Navigation to 4.3.0 and Maps Flutter to 4.1.0 (Android Maps 3.5.0 and iOS Maps 2.5.0).
-- **Breaking change**. Remove the map controller telemetry getter and setter
-  removed by Maps Flutter. Remove calls to `getTelemetryEnabled` and `setTelemetryEnabled`.
-- Support switching regional navigation data between TomTom and TomTom Orbis.
-  Check the 1.12 road data version and update incompatible regions before disconnecting.
-- Add fuel type, ADR tunnel codes and toll segments.
-  Preserve the new fields through route caching and native reroutes.
-- Choose a circular or square speedometer with `NavigationLauncherConfig.speedometerStyle`
-  in full-screen and embedded navigation. The default remains circular.
-- Support offline turn avoidances and truck restrictions in Full Navigation.
-  Report offline emission and restriction errors separately. Android now handles
-  arrival-only approaches consistently online and offline.
-- Update embedded navigation listeners when the widget rebuilds. Handle missing
-  or integer coordinates in reroute and waypoint events without losing the
-  waypoint index.
-- Keep cleared route avoidances from reappearing after restoring a cached route.
+- Check the offline road data version with `getDataEngineVersion()`. The 1.12
+  engine requires compatible road data. [Update affected regions](doc/OFFLINE_NAVIGATION.md#upgrade-road-data-and-switch-providers)
+  before going offline.
+- Support offline left and right turn avoidances and distinguish emission
+  class errors from other routing restrictions.
+- Update the examples with Orbis selection, truck restrictions, toll details
+  and speedometer controls.
+
+### Fixed
+
+- Preserve per-route options, toll data and intersection details across route
+  selection, caching and relaunch. Keep cleared avoidances from reappearing.
+- Accept whole-number truck weights and dimensions encoded as doubles.
+  Report malformed native responses as `INVALID_RESPONSE` and route decoding
+  failures during rerouting through `onRerouteFailureCallback`.
+- Refresh embedded navigation listeners on widget rebuilds. Handle missing
+  or integer coordinates without losing the waypoint index.
+- Reject invalid iOS map style URLs before starting navigation. On Android,
+  ignore invalid toll coordinates and malformed alternatives, report invalid
+  selected routes to Flutter, and apply arrival-only approaches consistently
+  online and offline.
+- Skip corrupt polylines without shifting route indices. Prevent stale draws
+  and delayed route responses from updating cleared maps or disposed views.
 
 ## [4.0.0] - 2026-12-18
 
