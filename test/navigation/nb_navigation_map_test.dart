@@ -43,6 +43,43 @@ void main() {
           'congestion': levels,
         });
 
+    test('clearing independent routes during a source update cancels the draw',
+        () async {
+      final drawn = Completer<void>();
+      final resume = Completer<void>();
+      when(mockMapController.setGeoJsonSource(routeSourceId, any))
+          .thenAnswer((call) async {
+        final source = call.positionalArguments.last as Map;
+        if (!drawn.isCompleted && (source['features'] as List).isNotEmpty) {
+          drawn.complete();
+          await resume.future;
+        }
+      });
+      final draw = navNextBillionMap.drawIndependentRoutes([overview([])]);
+      await drawn.future.timeout(const Duration(seconds: 2));
+      await navNextBillionMap.clearRoute();
+      resume.complete();
+      await draw;
+      expect(navNextBillionMap.routeLines, isEmpty);
+    });
+
+    test(
+        'a truncated alternative keeps its slot without losing the valid route',
+        () async {
+      final platform = MockNBNavigationPlatform();
+      NBNavigation.setNBNavigationPlatform(platform);
+      addTearDown(() =>
+          NBNavigation.setNBNavigationPlatform(NBNavigationPlatform.instance));
+      final good = overview([]);
+      final truncated = overview([])..geometry = '_';
+      when(platform.captureRouteDurationSymbol(good, any))
+          .thenAnswer((_) async => null);
+      await navNextBillionMap.drawRoute([good, truncated]);
+      expect(navNextBillionMap.routeLines.first, hasLength(3));
+      expect(navNextBillionMap.routeLines.last, isEmpty);
+      verifyNever(platform.captureRouteDurationSymbol(truncated, any));
+    });
+
     test('empty overviews never create a line or duration symbol', () async {
       final noLine = overview([], empty: true);
       await navNextBillionMap.drawRoute([noLine]);

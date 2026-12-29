@@ -485,7 +485,10 @@ void main() {
     }
     for (final invalid in [null, 42]) {
       messenger.setMockMethodCallHandler(routes, (_) async => invalid);
-      await expectLater(navigation.fetchRoute(params), throwsException);
+      final value = await navigation.fetchRoute(params);
+      expect(value.directionsRoutes, isEmpty);
+      expect(value.errorCode, -1);
+      expect(value.errorDetails?['code'], 'INVALID_RESPONSE');
     }
   });
 }

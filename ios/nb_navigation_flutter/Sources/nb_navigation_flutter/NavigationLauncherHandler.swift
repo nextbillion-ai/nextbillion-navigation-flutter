@@ -55,7 +55,10 @@ class NavigationLauncherHandler: MethodChannelHandler {
                 }
             }
             
-            let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes,index: routeIndex ?? 0)
+            guard let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes, index: routeIndex ?? 0) else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Invalid navigation map style URL", details: nil))
+                return
+            }
             guard let viewController = navigationPresenter() else {
                 result(FlutterError(code: "NO_VIEW_CONTROLLER", message: "No navigation presenter available", details: nil))
                 return

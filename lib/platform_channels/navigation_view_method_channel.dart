@@ -19,23 +19,29 @@ class MethodChannelNavigationView extends NBNavigationViewPlatform {
       case 'willRerouteFromLocation':
         _rerouteFromLocationCallback?.call(_parseLocation(call.arguments));
       case 'onRerouteAlong':
-        if (_rerouteAlongCallback != null) {
-          if (call.arguments == null) {
-            _rerouteAlongCallback!(null);
-            return;
-          }
-          if (call.arguments is String || call.arguments is Map) {
-            final Map<String, dynamic>? json = call.arguments is String
-                ? jsonDecode(call.arguments as String) as Map<String, dynamic>?
-                : _offlineMap(call.arguments);
-            if (json != null) {
-              _rerouteAlongCallback?.call(DirectionsRoute.fromJson(json));
-            }
-          }
+        if (call.arguments == null) {
+          _rerouteAlongCallback?.call(null);
           return;
         }
+        if (_rerouteAlongCallback == null && _rerouteFailureCallback == null) {
+          return;
+        }
+        final DirectionsRoute route;
+        try {
+          final Object? raw = call.arguments;
+          final Object? data = raw is String ? jsonDecode(raw) : raw;
+          if (data is! Map) throw const FormatException('Invalid reroute');
+          route = DirectionsRoute.fromJson(Map<String, dynamic>.from(data));
+        } on Object catch (error) {
+          if (!_isRouteDecodeError(error)) rethrow;
+          _rerouteFailureCallback?.call('Invalid reroute response');
+          return;
+        }
+        // Application callback exceptions must not be reported as SDK failures.
+        _rerouteAlongCallback?.call(route);
       case 'onRerouteFailure':
-        _rerouteFailureCallback?.call(call.arguments as String?);
+        final Object? failure = call.arguments;
+        _rerouteFailureCallback?.call(failure is String ? failure : null);
       default:
         throw MissingPluginException();
     }

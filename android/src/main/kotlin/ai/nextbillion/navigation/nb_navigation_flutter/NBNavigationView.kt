@@ -6,7 +6,6 @@ import ai.nextbillion.navigation.core.navigation.NavigationConstants
 import ai.nextbillion.navigation.core.navigator.NavProgress
 import ai.nextbillion.navigation.core.navigator.ProgressChangeListener
 import ai.nextbillion.navigation.nb_navigation_flutter.databinding.NavigationActivityBinding
-import ai.nextbillion.navigation.ui.NavLauncherConfig
 import ai.nextbillion.navigation.ui.NavViewConfig
 import ai.nextbillion.navigation.ui.NavigationView
 import ai.nextbillion.navigation.ui.OnNavigationReadyCallback
@@ -53,7 +52,7 @@ class NBNavigationView(
     private var started = false
     private var resumed = false
 
-    private var viewConfigBuilder: NavViewConfig.Builder = NavViewConfig.builder()
+    private var initializationError: String? = null
     private var inTunnelMode = false
 
     fun initialize(lifecycleProvider: NbNavigationFlutterPlugin.LifecycleProvider) {
@@ -78,54 +77,47 @@ class NBNavigationView(
     }
 
     override fun onNavigationReady(isRunning: Boolean) {
-        if (disposed) return
-        viewConfigBuilder = NavViewConfig.builder()
-        viewConfigBuilder.navigationListener(this)
-        viewConfigBuilder.routeListener(this)
-        viewConfigBuilder.progressChangeListener(this)
-
-        val config = args?.get("launcherConfig") as? Map<*, *>
-        config?.let {
-            val configBuilder = Convert.convertLauncherConfig(it)
-            if (configBuilder?.build()?.routes()?.isEmpty() == true) {
+        if (disposed || initializationError != null) return
+        try {
+            val argsMap = args?.get("launcherConfig") as? Map<*, *>
+            val config = argsMap?.let { Convert.convertLauncherConfig(it) }?.build()
+            if (config == null) {
+                failInitialization("INVALID_ARGUMENT")
                 return
             }
-            configViewBuilder(configBuilder, config)
-            extractRoute(configBuilder)
-            navigationView?.startNavigation(viewConfigBuilder.build())
-
-            methodChannel?.invokeMethod("onNavigationReady", isRunning)
-
+            val viewConfig = NavViewConfig.builder()
+                .navigationListener(this)
+                .routeListener(this)
+                .progressChangeListener(this)
+                .routes(config.routes())
+                .route(config.route())
+                .locationLayerRenderMode(config.locationLayerRenderMode())
+                .darkModeInTunnel(config.darkModeInTunnel())
+                .shouldSimulateRoute(config.shouldSimulateRoute())
+                .showSpeedometer(config.showSpeedometer())
+                .speedometerStyle(config.speedometerStyle())
+                .dissolvedRouteEnabled(config.dissolvedRouteEnabled())
+                .waynameChipEnabled(config.waynameChipEnabled())
+                .shouldShowArriveDialog(config.shouldShowArriveDialog())
+                .maxNavCameraTilt(config.maxNavCameraTilt())
+                .maxNavCameraZoom(config.maxNavCameraZoom())
+                .minNavCameraTilt(config.minNavCameraTilt())
+                .minNavCameraZoom(config.minNavCameraZoom())
+                .themeMode(config.themeMode())
+                .darkThemeResId(config.darkThemeResId())
+                .lightThemeResId(config.lightThemeResId())
+                .build()
+            navigationView?.startNavigation(viewConfig) ?: return
+        } catch (_: Exception) {
+            failInitialization("NAVIGATION_START_FAILED")
+            return
         }
-
+        methodChannel?.invokeMethod("onNavigationReady", isRunning)
     }
 
-    private fun extractRoute(configBuilder: NavLauncherConfig.Builder?) {
-        configBuilder?.build()?.let {
-            viewConfigBuilder.routes(it.routes())
-            viewConfigBuilder.route(it.route())
-        }
-    }
-
-    private fun configViewBuilder(configBuilder: NavLauncherConfig.Builder?, config: Map<*, *>) {
-        configBuilder?.build()?.let {
-            viewConfigBuilder.locationLayerRenderMode(it.locationLayerRenderMode())
-            viewConfigBuilder.darkModeInTunnel(it.darkModeInTunnel())
-            viewConfigBuilder.shouldSimulateRoute(it.shouldSimulateRoute())
-            viewConfigBuilder.showSpeedometer(it.showSpeedometer())
-            viewConfigBuilder.speedometerStyle(it.speedometerStyle())
-            viewConfigBuilder.dissolvedRouteEnabled(it.dissolvedRouteEnabled())
-            viewConfigBuilder.waynameChipEnabled(it.waynameChipEnabled())
-            viewConfigBuilder.shouldShowArriveDialog(it.shouldShowArriveDialog())
-            viewConfigBuilder.maxNavCameraTilt(it.maxNavCameraTilt())
-            viewConfigBuilder.maxNavCameraZoom(it.maxNavCameraZoom())
-            viewConfigBuilder.minNavCameraTilt(it.minNavCameraTilt())
-            viewConfigBuilder.minNavCameraZoom(it.minNavCameraZoom())
-            viewConfigBuilder.themeMode(it.themeMode())
-            viewConfigBuilder.darkThemeResId(it.darkThemeResId())
-            viewConfigBuilder.lightThemeResId(it.lightThemeResId())
-
-        }
+    private fun failInitialization(code: String) {
+        initializationError = code
+        eventSink?.error(code, "Unable to initialize navigation", null)
     }
 
     override fun getView(): View {
@@ -154,7 +146,6 @@ class NBNavigationView(
             } finally {
                 started = false
                 if (created) { created = false; view?.onDestroy() }
-                viewConfigBuilder = NavViewConfig.builder()
             }
         }
     }
@@ -171,7 +162,10 @@ class NBNavigationView(
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        if (disposed) return
         eventSink = events
+        // Map initialization may finish before Dart subscribes to progress.
+        initializationError?.let { events?.error(it, "Unable to initialize navigation", null) }
     }
 
     override fun onCancel(arguments: Any?) {

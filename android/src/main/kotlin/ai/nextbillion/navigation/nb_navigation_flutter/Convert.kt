@@ -36,6 +36,15 @@ object Convert {
                 options.put("key", Nextbillion.getAccessKey())
             }
         }
+        // Older caches may contain incomplete toll points. Keep the readable
+        // fields and omit invalid coordinates before the SDK's Double adapter.
+        payload.optJSONObject("road_info")?.optJSONArray("toll_info")?.let { points ->
+            for (i in 0 until points.length()) {
+                val point = points.optJSONObject(i) ?: continue
+                if (point.optDouble("latitude") !in -90.0..90.0) point.remove("latitude")
+                if (point.optDouble("longitude") !in -180.0..180.0) point.remove("longitude")
+            }
+        }
         val route = DirectionsRoute.fromJson(payload.toString())
         val params = route.routeOptions() ?: return route
         return if (params.option() == "fast" || params.option() == "none") {
@@ -43,14 +52,49 @@ object Convert {
         } else route
     }
 
+    // A malformed cache entry must not escape the asynchronous map-ready callback.
+    fun launchRoute(value: Any?): DirectionsRoute? {
+        if (value !is String || value.isBlank()) return null
+        return try {
+            navigationRoute(value).takeIf { route ->
+                route.distance().isFinite() && route.distance() >= 0 &&
+                    route.duration().isFinite() && route.duration() >= 0 &&
+                    route.routeOptions() != null && validLine(route.geometry()) &&
+                    !route.legs().isNullOrEmpty() && route.legs()!!.all { leg ->
+                        !leg.steps().isNullOrEmpty() && leg.steps()!!.all { step ->
+                            step.geometry().isNullOrEmpty() || validLine(step.geometry(), 1)
+                        }
+                    }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun validLine(line: String?, minimumPoints: Int = 2): Boolean {
+        if (line.isNullOrEmpty()) return false
+        var groups = 0
+        var components = 0
+        for (c in line) {
+            groups++
+            if (c.code !in 63..126 || groups > 6) return false
+            if (c.code < 95) {
+                groups = 0
+                components++
+            }
+        }
+        return groups == 0 && components % 2 == 0 && components / 2 >= minimumPoints
+    }
+
     fun convertLauncherConfig(arguments: Map<*, *>): NavLauncherConfig.Builder? {
         val routesJson = arguments["routes"] as? List<*>
         val singleRouteJson = arguments["route"] as? String
         if (!singleRouteJson.isNullOrEmpty()) {
-            val route = navigationRoute(singleRouteJson)
-            val routes: MutableList<DirectionsRoute> = routesJson?.map { json -> navigationRoute(json as String) }
-                ?.toMutableList() ?: mutableListOf()
-            if (routes.isEmpty()) routes.add(route)
+            val route = launchRoute(singleRouteJson) ?: return null
+            val routes = routesJson.orEmpty().mapNotNullTo(mutableListOf()) {
+                if (it == singleRouteJson) route else launchRoute(it)
+            }
+            if (route !in routes) routes.add(0, route)
             val configBuilder = NavLauncherConfig.builder(route)
             configBuilder.routes(routes)
 
@@ -62,7 +106,7 @@ object Convert {
             val locationLayerRenderMode = arguments["locationLayerRenderMode"] as? Int
             if (locationLayerRenderMode != null) {
                 val nbMapRenderModes = intArrayOf(RenderMode.NORMAL, RenderMode.COMPASS, RenderMode.GPS)
-                configBuilder.locationLayerRenderMode(nbMapRenderModes[locationLayerRenderMode])
+                configBuilder.locationLayerRenderMode(nbMapRenderModes.getOrNull(locationLayerRenderMode) ?: RenderMode.GPS)
             }
 
             val shouldSimulateRoute = arguments["shouldSimulateRoute"] as? Boolean

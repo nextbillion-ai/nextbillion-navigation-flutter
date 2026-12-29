@@ -23,18 +23,68 @@ class Stop {
 T _choice<T extends Enum>(List<T> options, Object? name, T fallback) =>
     options.firstWhere((v) => v.name == name, orElse: () => fallback);
 
-Set<T> _selection<T extends Enum>(List<T> options, List? saved) =>
-    options.where((v) => saved?.contains(v.name) == true).toSet();
+Set<T> _selection<T extends Enum>(List<T> options, Object? saved) =>
+    options.where((v) => saved is List && saved.contains(v.name)).toSet();
+
+int? _int(Object? value) =>
+    value is num && value.isFinite && value == value.toInt()
+        ? value.toInt()
+        : null;
+
+Map<String, bool> _flags(Object? saved) {
+  final flags = <String, bool>{};
+  if (saved is Map) {
+    for (final entry in saved.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String) continue;
+      if (value is bool) flags[key] = value;
+      if (value == 0 || value == 1) flags[key] = value == 1;
+    }
+  }
+  return flags;
+}
+
+// Let the settings loader report corrupt vehicle data instead of silently
+// sending a truck request without the saved vehicle dimensions.
+T? _vehicleField<T extends Object>(Object? value) {
+  if (value == null) return null;
+  if (value is T) return value;
+  throw const FormatException('Invalid saved truck settings');
+}
+
+int? _vehicleInt(Object? value, int min, int max) {
+  if (value == null) return null;
+  final number = _int(value);
+  if (number == null || number < min || number > max) {
+    throw const FormatException('Invalid saved truck number');
+  }
+  return number;
+}
+
+List<TruckProfile> _profiles(Object? value) => [
+      for (final item in _vehicleField<List>(value) ?? const [])
+        if (item is Map)
+          TruckProfile.fromJson(item)
+        else
+          throw const FormatException('Invalid saved truck profile')
+    ];
 
 class TruckOptions {
   TruckOptions([Map json = const {}])
-      : axleCount = json['count'],
-        axleLoad = json['load'],
-        fuel = SupportedFuelType.fromValue(json['fuel']),
-        tunnel = TunnelRestrictionCode.fromValue(json['tunnel']),
-        prefer = json['prefer'] ?? false,
+      : axleCount = _vehicleInt(json['count'], 2, 20),
+        axleLoad = _vehicleField<num>(json['load']),
+        fuel = SupportedFuelType.fromValue(_vehicleField<String>(json['fuel'])),
+        tunnel = TunnelRestrictionCode.fromValue(
+            _vehicleField<String>(json['tunnel'])),
+        prefer = json['prefer'] == true,
         types = _selection(SupportedTruckType.values, json['types']),
-        cargo = _selection(SupportedHazmatType.values, json['cargo']);
+        cargo = _selection(SupportedHazmatType.values, json['cargo']) {
+    final load = axleLoad;
+    if (load != null && (!load.isFinite || load <= 0)) {
+      throw const FormatException('Invalid saved axle load');
+    }
+  }
   int? axleCount;
   num? axleLoad;
   SupportedFuelType? fuel;
@@ -61,10 +111,25 @@ class TruckProfile {
   int? weight;
   TruckOptions? routing;
 
-  factory TruckProfile.fromJson(Map json) => TruckProfile(json['name'],
-      size: (json['size'] as List?)?.cast<int>(),
-      weight: json['weight'],
-      routing: json['routing'] == null ? null : TruckOptions(json['routing']));
+  factory TruckProfile.fromJson(Map json) {
+    final size = _vehicleField<List>(json['size']);
+    final name = json['name'];
+    if (name is! String || (size != null && size.length != 3)) {
+      throw const FormatException('Invalid saved truck profile');
+    }
+    final routing = _vehicleField<Map>(json['routing']);
+    return TruckProfile(name,
+        size: size == null
+            ? null
+            : [
+                for (var i = 0; i < 3; i++)
+                  _vehicleInt(size[i], 1, i == 0 ? 1000 : 5000) ??
+                      (throw const FormatException('Invalid saved truck size'))
+              ],
+        weight: _vehicleInt(json['weight'], 1, 100000),
+        routing: routing == null ? null : TruckOptions(routing));
+  }
+
   Map<String, dynamic> toJson() => {
         'name': name,
         'size': size,
@@ -99,20 +164,35 @@ class NavigationSettings {
             _selection(SupportedEmissionClass.values, json['emissions']),
         roadInfo = _selection(
             SupportedRoadInfo.values, json['roadInfo'] ?? ['maxSpeed']),
-        avoid = Set<String>.from(json['avoid'] ?? []),
-        profiles = [
-          for (final data in json['profiles'] ?? []) TruckProfile.fromJson(data)
-        ],
-        defaults = TruckOptions(json['defaults'] ?? {}),
-        profileIndex = json['profileIndex'],
-        flags = Map<String, bool>.from(json['flags'] ?? {}),
-        language = json['language'] ?? 'auto',
-        units = json['units'] ?? 'auto',
-        access = json['access'] ?? 'none',
-        alternatives = json['alternatives'] ?? 2,
-        departureTime = json['departureTime'],
-        lineColor = json['lineColor'] ?? 0xff3264d8,
-        lineScale = (json['lineScale'] as num?)?.toDouble() ?? 0.7;
+        avoid = json['avoid'] is List
+            ? (json['avoid'] as List).whereType<String>().toSet()
+            : {},
+        profiles = _profiles(json['profiles']),
+        defaults = TruckOptions(_vehicleField<Map>(json['defaults']) ?? {}),
+        profileIndex = _int(json['profileIndex']),
+        flags = _flags(json['flags']),
+        language = const ['auto', 'en', 'fr', 'de', 'id', 'zh-Hans']
+                .contains(json['language'])
+            ? json['language']
+            : 'auto',
+        units = const ['metric', 'imperial'].contains(json['units'])
+            ? json['units']
+            : 'auto',
+        access = const ['taxi', 'hov'].contains(json['access'])
+            ? json['access']
+            : 'none',
+        alternatives = _int(json['alternatives']) ?? 2,
+        departureTime = _int(json['departureTime']),
+        lineColor = _int(json['lineColor']) ?? 0xff3264d8,
+        lineScale = json['lineScale'] is num
+            ? (json['lineScale'] as num).toDouble()
+            : 0.7 {
+    if (profile == null) profileIndex = null;
+    if (alternatives < 0 || alternatives > 3) alternatives = 2;
+    if (!lineScale.isFinite || lineScale < 0.4 || lineScale > 1.6) {
+      lineScale = 0.7;
+    }
+  }
 
   NavigationRouteMode mode;
   Vehicle vehicle;
@@ -209,8 +289,13 @@ class NavigationSettings {
   bool get shortest => flexible && enabled('shortest');
   bool get customPrecision =>
       !flexible && source == NavigationRouteMode.onlineOnly;
-  TruckProfile? get profile =>
-      profileIndex == null ? null : profiles[profileIndex!];
+  TruckProfile? get profile {
+    final index = profileIndex;
+    return index != null && index >= 0 && index < profiles.length
+        ? profiles[index]
+        : null;
+  }
+
   TruckOptions get truck => profile?.routing ?? defaults;
 
   SupportedUnits unitFor(Locale locale) => units == 'auto'

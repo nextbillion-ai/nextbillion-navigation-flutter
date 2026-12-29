@@ -29,6 +29,53 @@ class _Store extends OfflineTestStore {
 }
 
 void main() {
+  test('invalid saved switches and selection cannot break navigation', () {
+    final settings = NavigationSettings({
+      'flags': {'speedometer': 1, 'arrival': 0, 'fast': 'unknown'},
+      'speedometerStyle': 1,
+      'profiles': [],
+      'profileIndex': 0,
+      'lineScale': 100,
+      'alternatives': -1,
+      'units': false,
+    });
+    expect(settings.enabled('speedometer'), isTrue);
+    expect(settings.enabled('arrival'), isFalse);
+    expect(settings.enabled('fast'), isFalse);
+    expect(settings.speedometerStyle, SpeedometerStyle.circle);
+    expect(settings.profileIndex, isNull);
+    expect(settings.profile, isNull);
+    expect(settings.lineScale, 0.7);
+    expect(settings.alternatives, 2);
+    expect(settings.units, 'auto');
+    expect(NavigationSettings({'flags': []}).enabled('speedometer'), isTrue);
+  });
+
+  test('saved vehicle dimensions are validated before editing', () {
+    final settings = NavigationSettings({
+      'profiles': [
+        {
+          'name': 'Box',
+          'size': [380.0, 250, 1000],
+          'weight': 3500.0
+        }
+      ],
+      'profileIndex': 0,
+    });
+    expect(settings.profile?.size, [380, 250, 1000]);
+    settings.profiles.clear();
+    expect(settings.profile, isNull);
+    for (final size in [
+      [380, 250],
+      [380, 250, null],
+      [380, 250, 1000.5],
+      [380, 250, 5001]
+    ]) {
+      expect(() => TruckProfile.fromJson({'name': 'Box', 'size': size}),
+          throwsFormatException);
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   final stops = parseStops('40,-74;41,-74|42,-73\n43,-72');
   const locale = Locale('en', 'US');

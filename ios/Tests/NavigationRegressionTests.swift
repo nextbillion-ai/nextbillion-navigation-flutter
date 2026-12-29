@@ -425,6 +425,20 @@ struct NavigationRegressionTests {
             launcher.handleMethodCallResult(call: FlutterMethodCall(methodName: method, arguments: invalidArguments)) { reply = $0 as? FlutterError }
             precondition(reply?.code == "INVALID_ARGUMENT")
         }
+        let badStyle: [String: Any] = ["routeOptions": "{\"origin\":[-120.2,38.5],\"destination\":[-120.95,40.7],\"geometry\":\"polyline\"}", "launcherConfig": [
+            "route": json, "themeMode": "system", "useCustomNavigationStyle": true,
+            "navigationMapStyleUrl": "https://["]]
+        var styleError: FlutterError?
+        launcher.handleMethodCallResult(call: FlutterMethodCall(methodName: MethodID.NAVIGATION_LAUNCH_NAVIGATION, arguments: badStyle)) {
+            styleError = $0 as? FlutterError
+        }
+        precondition(styleError?.code == "INVALID_ARGUMENT" && styleError?.message?.contains("URL") == true)
+        let styleView = EmbeddedNavigationView(messenger: RetainingMessenger(), frame: .zero, viewId: 98, args: badStyle)
+        styleError = nil
+        _ = styleView.onListen(withArguments: nil, eventSink: { styleError = $0 as? FlutterError })
+        precondition(styleError?.code == "INVALID_ARGUMENT" && styleError?.message?.contains("URL") == true)
+        styleView.onMethodCall(methodCall: FlutterMethodCall(methodName: "stopNavigation", arguments: nil)) { _ in }
+        print("PASS: invalid map style URL rejected before creating a navigation service")
         let invalidView = EmbeddedNavigationView(messenger: RetainingMessenger(), frame: .zero, viewId: 99, args: invalidArguments)
         var initializationError: FlutterError?
         precondition(invalidView.onListen(withArguments: nil, eventSink: { initializationError = $0 as? FlutterError }) == nil)

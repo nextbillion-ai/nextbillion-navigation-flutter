@@ -1,7 +1,14 @@
 part of '../nb_navigation_flutter.dart';
 
+bool _isRouteDecodeError(Object error) =>
+    error is FormatException ||
+    error is ArgumentError ||
+    error is TypeError ||
+    error is AssertionError;
+
 List<RouteRestrictionViolation>? _restrictionViolations(Object? value) {
-  if (value is! List) return null;
+  if (value == null) return null;
+  if (value is! List) return [RouteRestrictionViolation()];
   // Do not turn an unreadable restriction into a claim that none apply.
   return [
     for (final row in value)
@@ -45,17 +52,31 @@ class RouteRestrictionViolation {
       this.length,
       this.hazmatType});
 
-  factory RouteRestrictionViolation.fromJson(Map<String, dynamic> map) =>
-      RouteRestrictionViolation(
-        type: map['type'] as String?,
-        limit: map['limit'] as num?,
-        vehicleValue: map['vehicle_value'] as num?,
-        names: (map['names'] as List?)?.whereType<String>().toList(),
-        geometry: map['geometry'] as String?,
-        offset: (map['offset'] as num?)?.toInt(),
-        length: (map['length'] as num?)?.toInt(),
-        hazmatType: map['hazmat_type'] as String?,
-      ).._nativeJson = _copyRouteJson(map);
+  factory RouteRestrictionViolation.fromJson(Map<String, dynamic> map) {
+    final names = map['names'];
+    // An invalid field must not discard the entire route or suggest that the
+    // restriction is complete. Keep a placeholder across cache round trips.
+    if ((map['type'] != null && map['type'] is! String) ||
+        (names != null && (names is! List || names.any((v) => v is! String))) ||
+        (map['limit'] != null && map['limit'] is! num) ||
+        (map['vehicle_value'] != null && map['vehicle_value'] is! num) ||
+        (map['geometry'] != null && map['geometry'] is! String) ||
+        (map['hazmat_type'] != null && map['hazmat_type'] is! String) ||
+        (map['offset'] != null && _wireInteger(map['offset']) == null) ||
+        (map['length'] != null && _wireInteger(map['length']) == null)) {
+      return RouteRestrictionViolation();
+    }
+    return RouteRestrictionViolation(
+      type: map['type'] as String?,
+      limit: map['limit'] as num?,
+      vehicleValue: map['vehicle_value'] as num?,
+      names: names is List ? List<String>.from(names) : null,
+      geometry: map['geometry'] as String?,
+      offset: _wireInteger(map['offset']),
+      length: _wireInteger(map['length']),
+      hazmatType: map['hazmat_type'] as String?,
+    ).._nativeJson = _copyRouteJson(map);
+  }
 
   Map<String, dynamic> toJson() => _mergeRouteJson(_nativeJson, {
         'type': type,
@@ -108,7 +129,8 @@ class DirectionsRoute {
 
   /// Some records lacked a restriction type. Do not treat these as clearance.
   bool get hasIncompleteRestrictions =>
-      restrictionViolations?.any((v) => v.type?.isNotEmpty != true) ?? false;
+      restrictionViolations?.any((v) => v.type?.trim().isNotEmpty != true) ??
+      false;
 
   DirectionsRoute({
     this.distance,

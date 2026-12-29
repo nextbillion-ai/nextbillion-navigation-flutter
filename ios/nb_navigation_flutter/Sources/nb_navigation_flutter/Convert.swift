@@ -357,7 +357,7 @@ public class Convert {
         (config?["speedometerStyle"] as? String) == "square" ? .square : .circle
     }
 
-    class func convertNavigationOptions(args: [String : Any], routes: [Route], index: Int) -> NavigationOptions {
+    class func convertNavigationOptions(args: [String : Any], routes: [Route], index: Int) -> NavigationOptions? {
         var simulate = SimulationMode.onPoorGPS
         var navigationModeStyle: [NbmapNavigation.Style]? = [NavStyleManager.customDayStyle, NavStyleManager.customNightStyle]
 
@@ -372,7 +372,8 @@ public class Convert {
                 let navigationNightStyle = nightStyle(useCustom)
                 
                 if let mapStyleUrl = config["navigationMapStyleUrl"] as? String {
-                    navigationDayStyle.mapStyleURL = URL(string: mapStyleUrl)!
+                    guard let url = URL(string: mapStyleUrl), url.scheme != nil else { return nil }
+                    navigationDayStyle.mapStyleURL = url
                 }
                 
                 navigationModeStyle =

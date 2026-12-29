@@ -41,28 +41,41 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
     final requestedOption = routeRequestParams.option;
     final dynamic result = await _channel.invokeMethod(
         NBRouteMethodID.nbFetchRouteMethod, jsonEncode(routeRequestParams));
-    if (result is String) {
-      final json = jsonDecode(result) as Map<String, dynamic>;
-      return _handleRouteResult(json, requestedOption);
-    } else if (result is Map) {
-      final Map<String, dynamic> resultMap = Map<String, dynamic>.from(result);
-      return _handleRouteResult(resultMap, requestedOption);
-    } else {
-      throw Exception("Unexpected result type: ${result.runtimeType}");
+    Object? payload = result;
+    if (payload is String) {
+      try {
+        payload = jsonDecode(payload);
+      } on FormatException {
+        return _invalidResponse();
+      }
     }
+    if (payload is! Map) return _invalidResponse();
+    return _handleRouteResult(payload, requestedOption);
   }
+
+  DirectionsRouteResponse _invalidResponse() => DirectionsRouteResponse(
+      errorCode: -1,
+      message: 'Invalid native route response',
+      errorDetails: const {'code': 'INVALID_RESPONSE'});
 
   DirectionsRouteResponse _handleRouteResult(
       Map<dynamic, dynamic> result, SupportedOption? requestedOption) {
-    final routeJson = result["routeResult"] as List? ?? const [];
-    final int? errorCode = result["errorCode"] as int?;
-    final String? message = result["message"] as String?;
-
-    final Map<String, dynamic> routeRequest =
-        (result["routeOptions"] as Map<Object?, Object?>?)?.map(
-              (key, value) => MapEntry(key.toString(), value),
-            ) ??
-            {};
+    final rows = result['routeResult'];
+    final errorCode = _wireInteger(result['errorCode']);
+    final message = result['message'];
+    final shared = result['routeOptions'];
+    final details = result['errorDetails'];
+    if ((rows != null && rows is! List) ||
+        (result['errorCode'] != null && errorCode == null) ||
+        (message != null && message is! String) ||
+        (shared != null && shared is! Map) ||
+        (details != null && details is! Map)) {
+      return _invalidResponse();
+    }
+    final routeJson = rows is List ? rows : const [];
+    final routeRequest = shared is Map
+        ? shared.map((key, value) => MapEntry(key.toString(), value))
+        : <String, dynamic>{};
 
     final List<DirectionsRoute> routes = [];
     final skipped = <int>[];
@@ -88,12 +101,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
       } on Object catch (error) {
         // Do not expose the payload or let one malformed alternative hide
         // usable routes. Unrelated programming errors must still surface.
-        if (error is! FormatException &&
-            error is! ArgumentError &&
-            error is! TypeError &&
-            error is! AssertionError) {
-          rethrow;
-        }
+        if (!_isRouteDecodeError(error)) rethrow;
         skipped.add(i);
       }
     }
@@ -101,7 +109,7 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
     return DirectionsRouteResponse(
         directionsRoutes: routes,
         skippedRouteIndices: List.unmodifiable(skipped),
-        message: message ??
+        message: (message as String?) ??
             (routes.isEmpty && (errorCode == null || errorCode == 0)
                 ? (invalid ? 'No valid routes returned' : 'No routes returned')
                 : null),
@@ -113,8 +121,8 @@ class NBNavigationMethodChannel extends NBNavigationPlatform {
           'offline' => NavigationRouteSource.offline,
           _ => null,
         },
-        errorDetails: result['errorDetails'] is Map
-            ? _offlineMap(result['errorDetails'])
+        errorDetails: details is Map
+            ? details.map((key, value) => MapEntry(key.toString(), value))
             : routes.isEmpty && (errorCode == null || errorCode == 0)
                 ? {'code': invalid ? 'INVALID_ROUTES' : 'NO_ROUTES'}
                 : null);

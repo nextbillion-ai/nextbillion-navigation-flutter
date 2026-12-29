@@ -24,11 +24,49 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28], shadows = [RouteRequestAccountShadow::class])
 class RouteBridgeErrorTest {
-    @Test fun speedometerStyleIsIndependentOfVisibilityAndDefaultsToCircle() {
+    private fun launchJson(): String {
+        val params = RouteFetcherHandler.prepareRouteRequest(
+            """{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}"""
+        )
         val route = DirectionsRoute.builder().distance(1000.0).duration(100.0)
-            .geometry("_p~iF~ps|U_ulLnnqC").build()
+            .routeOptions(params).geometry("_p~iF~ps|U_ulLnnqC").build()
+        return JSONObject(Convert.routeToJson(route)).put("legs", org.json.JSONArray("""
+            [{"distance":{"value":1000},"duration":{"value":100},"steps":[
+              {"distance":{"value":1000},"duration":{"value":100},
+               "geometry":"_p~iF~ps|U_ulLnnqC",
+               "maneuver":{"maneuver_type":"depart","coordinate":{"latitude":38.5,"longitude":-120.2}}}
+            ]}]
+        """)).toString()
+    }
+
+    @Test fun malformedAlternativesDoNotBlockTheSelectedRoute() {
+        val good = launchJson()
+        val broken = JSONObject(good).put("distance", JSONObject.NULL).toString()
+        assertNull(Convert.convertLauncherConfig(mapOf("route" to broken, "routes" to listOf(good))))
+        assertNull(Convert.launchRoute(JSONObject(good).put("geometry", "_").toString()))
+        assertNull(Convert.launchRoute(JSONObject(good).put("legs", org.json.JSONArray()).toString()))
+        val config = Convert.convertLauncherConfig(mapOf(
+            "route" to good, "routes" to listOf(1, null, broken, "bad json", good),
+            "locationLayerRenderMode" to 9
+        ))!!.build()
+        assertEquals(1, config.routes().size)
+        assertEquals(ai.nextbillion.maps.location.modes.RenderMode.GPS, config.locationLayerRenderMode())
+    }
+
+    @Test fun cachedTollCoordinatesAreCheckedBeforeSdkParsing() {
+        val raw = JSONObject(launchJson()).put("road_info", JSONObject(
+            """{"toll_info":[{"latitude":"oops","longitude":0,"name":"Gate"}]}"""
+        ))
+        val toll = Convert.launchRoute(raw.toString())!!.roadInfo()!!.tollInfo()!!.single()
+        assertNull(toll.latitude())
+        assertEquals(0.0, toll.longitude()!!, 0.0)
+        assertEquals("Gate", toll.name())
+    }
+
+    @Test fun speedometerStyleIsIndependentOfVisibilityAndDefaultsToCircle() {
+        val route = launchJson()
         fun launch(vararg options: Pair<String, Any>) = Convert.convertLauncherConfig(
-            mapOf("route" to route.toJson(), *options)
+            mapOf("route" to route, *options)
         )!!.build()
 
         assertEquals(SpeedometerStyle.CIRCLE, launch().speedometerStyle())

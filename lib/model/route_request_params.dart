@@ -1,5 +1,20 @@
 part of '../nb_navigation_flutter.dart';
 
+// Native JSON and StandardMessageCodec can encode the same integer as an
+// int, a double or a decimal string. Never truncate a fractional value.
+int? _wireInteger(Object? value) {
+  if (value is int) return value;
+  if (value is String) {
+    final text = value.trim();
+    if (!RegExp(r'^-?[0-9]+(?:\.0+)?$').hasMatch(text)) return null;
+    return int.tryParse(text.split('.').first);
+  }
+  if (value is num && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  return null;
+}
+
 /// Represents the request parameters for a route.
 /// Refer to Navigation API https://docs.nextbillion.ai/docs/navigation/api/navigation
 class RouteRequestParams {
@@ -337,23 +352,39 @@ class RouteRequestParams {
       throw ArgumentError('LatLng is invalid. Received: $value');
     }
 
-    List<int>? parseTruckSize(dynamic value) {
-      if (value is List) {
-        if (value.isEmpty) return null;
-        return value.map((item) {
-          if (item is String) {
-            return int.tryParse(item) ?? 0;
-          } else if (item is int) {
-            return item;
-          }
-          return 0;
-        }).toList();
+    int? integer(String field) {
+      final value = map[field];
+      if (value == null) return null;
+      return _wireInteger(value) ?? (throw FormatException('Invalid $field'));
+    }
+
+    final mode = ValidModes.fromValue(map['mode'] as String?);
+    final weight = integer('truckWeight');
+    if (mode == ValidModes.truck &&
+        weight != null &&
+        (weight < 0 || weight > 100000)) {
+      throw const FormatException('Invalid truckWeight');
+    }
+    final axles = integer('truckAxleCount');
+    if (axles != null && axles != 0 && (axles < 2 || axles > 20)) {
+      throw const FormatException('Invalid truckAxleCount');
+    }
+    List<int>? parseTruckSize(Object? value) {
+      if (value == null || (value is List && value.isEmpty)) return null;
+      if (value is! List || (mode == ValidModes.truck && value.length != 3)) {
+        throw const FormatException('Invalid truckSize');
       }
-      return null;
+      return List.generate(value.length, (index) {
+        final size = _wireInteger(value[index]);
+        if (size == null || size <= 0 || size > (index == 0 ? 1000 : 5000)) {
+          throw FormatException('Invalid truckSize[$index]');
+        }
+        return size;
+      });
     }
 
     return RouteRequestParams(
-      altCount: map['altCount'] as int?,
+      altCount: integer('altCount'),
       alternatives: map['alternatives'] as bool?,
       avoid: (map['avoid'] as List<dynamic>?)
           ?.map((x) => SupportedAvoid.values
@@ -365,15 +396,15 @@ class RouteRequestParams {
           (map['avoidType'] as List?)?.map((x) => x.toString()).toList() ??
           [],
       baseUrl: map['baseUrl'] as String?,
-      departureTime: map['departureTime'] as int?,
+      departureTime: integer('departureTime'),
       destination: parseLatLng(map['destination']),
       key: map['key'] as String?,
       language: map['language'] as String?,
-      mode: ValidModes.fromValue(map['mode'] as String?),
+      mode: mode,
       origin: parseLatLng(map['origin']),
       overview: ValidOverview.fromValue(map['overview'] as String?),
       simulation: map['simulation'] as bool?,
-      truckWeight: map['truckWeight'] == 0 ? null : map['truckWeight'] as int?,
+      truckWeight: weight == 0 ? null : weight,
       truckSize: parseTruckSize(map['truckSize']),
       unit: SupportedUnits.fromValue(map['unit'] as String?),
       option: SupportedOption.fromValue(map['option'] as String?),
@@ -390,7 +421,7 @@ class RouteRequestParams {
       approaches: _parseApproaches(map['approaches']),
       crossBorder: map['crossBorder'] as bool?,
       truckAxleLoad: (map['truckAxleLoad'] as num?)?.toDouble(),
-      truckAxleCount: (map['truckAxleCount'] as num?)?.toInt(),
+      truckAxleCount: axles == 0 ? null : axles,
       emissionClasses: (map['emissionClasses'] as List?)
           ?.map((dynamic value) =>
               SupportedEmissionClass.fromValue(value as String?))
