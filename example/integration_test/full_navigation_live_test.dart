@@ -141,6 +141,36 @@ void main() {
               (await offline.getConfiguration()).routeMode ==
               NavigationRouteMode.offlineOnly);
       await route('offline');
+      for (final mode in [ValidModes.truck, ValidModes.motorcycle]) {
+        final truck = mode == ValidModes.truck;
+        final result = await NBNavigation.fetchRoute(RouteRequestParams(
+          origin: const LatLng(37.7840, -79.4428),
+          destination: const LatLng(37.7930, -79.4290),
+          mode: mode,
+          geometry: SupportedGeometry.polyline6,
+          avoidType: const ['left_turn', 'right_turn'],
+          approaches: const [SupportedApproaches.curb],
+          fuelType: truck ? SupportedFuelType.diesel : null,
+          tunnelRestrictionCode: truck ? TunnelRestrictionCode.bd : null,
+          emissionClasses: truck ? const [SupportedEmissionClass.euro6] : null,
+          honorRestrictions: truck ? true : null,
+          roadInfo: const [
+            SupportedRoadInfo.toll,
+            SupportedRoadInfo.tollDistance,
+          ],
+        ));
+        expect(result.routeSource, NavigationRouteSource.offline,
+            reason: '${mode.name} error ${result.errorCode}');
+        final cached =
+            DirectionsRoute.fromJson(result.directionsRoutes.first.toJson());
+        expect(cached.toll?.segments, isNotNull);
+        if (truck) {
+          expect(cached.routeOptions!.fuelType, SupportedFuelType.diesel);
+          expect(cached.routeOptions!.tunnelRestrictionCode,
+              TunnelRestrictionCode.bd);
+        }
+        debugPrint('FULL_NAV offline ${mode.name} and toll segments passed');
+      }
       expect(find.text('Embedded'), findsNothing);
       expect(find.text('Simulate'), findsOneWidget);
 

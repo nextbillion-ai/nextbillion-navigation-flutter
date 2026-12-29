@@ -43,7 +43,7 @@ For full-screen GPS guidance, turn off **Simulate navigation** under
 permission when starting guidance, including simulation. Planning routes and
 previewing them work without this permission.
 
-On TomTom, downloaded regions with local boundary data are highlighted in
+On TomTom and TomTom Orbis, downloaded regions with local boundary data are highlighted in
 blue by default. Tap the map icon between **Map style** and **My location**
 to hide or show them. This also updates **Online & offline** →
 **Show downloaded regions** and saves your choice.
@@ -57,7 +57,7 @@ Open **Settings** and select **Apply** to save changes locally.
 - **Vehicle dimensions** contains default truck routing, saved truck profiles,
   dimensions, weight, axles, hazardous materials and preferred truck types.
 - **Online & offline** controls the tile server, route mode, download network
-  and region overlays. MapTiler is online only. Select TomTom to download
+  and region overlays. MapTiler is online only. Select TomTom or TomTom Orbis to download
   maps and navigate offline. Switching back to TomTom restores the selected
   route mode. Changing the offline
   data source requires confirming an engine restart and interrupts downloads.

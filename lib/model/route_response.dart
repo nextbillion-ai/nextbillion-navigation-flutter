@@ -7,10 +7,15 @@ class DirectionsRouteResponse {
   NavigationRouteSource? routeSource;
   Map<String, dynamic>? errorDetails;
 
+  /// Original, zero-based positions of malformed native routes excluded
+  /// from [directionsRoutes]. Valid routes retain their relative order.
+  final List<int> skippedRouteIndices;
+
   DirectionsRouteResponse(
       {this.message,
       this.errorCode,
       this.directionsRoutes = const [],
       this.routeSource,
+      this.skippedRouteIndices = const [],
       this.errorDetails});
 }

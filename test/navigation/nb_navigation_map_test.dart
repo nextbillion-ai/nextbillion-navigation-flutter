@@ -18,6 +18,7 @@ import 'nb_navigation_map_test.mocks.dart';
 @GenerateNiceMocks([MockSpec<MapController>(), MockSpec<IAssetManager>()])
 @GenerateMocks([NBNavigationPlatform])
 void main() {
+  flutter_test.TestWidgetsFlutterBinding.ensureInitialized();
   group('NavNextBillionMap', () {
     late NavNextBillionMap navNextBillionMap;
     late MockMapController mockMapController;
@@ -28,6 +29,126 @@ void main() {
       mockAssetManager = MockIAssetManager();
       navNextBillionMap = await NavNextBillionMap.createWithAssetManager(
           mockMapController, mockAssetManager);
+    });
+
+    DirectionsRoute overview(List<int> levels, {bool empty = false}) =>
+        DirectionsRoute.fromJson({
+          'routeOptions': {
+            'origin': [-120.2, 38.5],
+            'destination': [-126.453, 43.252],
+          },
+          'legs': [],
+          'geometry': empty ? null : '_p~iF~ps|U_ulLnnqC_mqNvxq`@',
+          'geometry_precision': 5,
+          'congestion': levels,
+        });
+
+    test('clearing independent routes during a source update cancels the draw',
+        () async {
+      final drawn = Completer<void>();
+      final resume = Completer<void>();
+      when(mockMapController.setGeoJsonSource(routeSourceId, any))
+          .thenAnswer((call) async {
+        final source = call.positionalArguments.last as Map;
+        if (!drawn.isCompleted && (source['features'] as List).isNotEmpty) {
+          drawn.complete();
+          await resume.future;
+        }
+      });
+      final draw = navNextBillionMap.drawIndependentRoutes([overview([])]);
+      await drawn.future.timeout(const Duration(seconds: 2));
+      await navNextBillionMap.clearRoute();
+      resume.complete();
+      await draw;
+      expect(navNextBillionMap.routeLines, isEmpty);
+    });
+
+    test(
+        'a truncated alternative keeps its slot without losing the valid route',
+        () async {
+      final platform = MockNBNavigationPlatform();
+      NBNavigation.setNBNavigationPlatform(platform);
+      addTearDown(() =>
+          NBNavigation.setNBNavigationPlatform(NBNavigationPlatform.instance));
+      final good = overview([]);
+      final truncated = overview([])..geometry = '_';
+      when(platform.captureRouteDurationSymbol(good, any))
+          .thenAnswer((_) async => null);
+      await navNextBillionMap.drawRoute([good, truncated]);
+      expect(navNextBillionMap.routeLines.first, hasLength(3));
+      expect(navNextBillionMap.routeLines.last, isEmpty);
+      verifyNever(platform.captureRouteDurationSymbol(truncated, any));
+    });
+
+    test('empty overviews never create a line or duration symbol', () async {
+      final noLine = overview([], empty: true);
+      await navNextBillionMap.drawRoute([noLine]);
+      await navNextBillionMap.drawIndependentRoutes([noLine]);
+      expect(navNextBillionMap.routeLines.single, isEmpty);
+      final sources = verify(mockMapController.setGeoJsonSource(
+              routeDurationSourceId, captureAny))
+          .captured;
+      for (final source in sources) {
+        expect((source as Map)['features'], isEmpty);
+      }
+    });
+
+    for (final levels in [
+      [1, 3],
+      [1]
+    ]) {
+      test('every edge is rendered with the right level for $levels', () async {
+        final platform = MockNBNavigationPlatform();
+        NBNavigation.setNBNavigationPlatform(platform);
+        addTearDown(() => NBNavigation.setNBNavigationPlatform(
+            NBNavigationPlatform.instance));
+        final route = overview(levels);
+        when(platform.captureRouteDurationSymbol(route, true))
+            .thenAnswer((_) async => null);
+        await navNextBillionMap.drawRoute([route]);
+        final source = verify(
+                mockMapController.setGeoJsonSource(routeSourceId, captureAny))
+            .captured
+            .last as Map;
+        final features =
+            (source['features'] as List).cast<Map>().reversed.toList();
+        final lastLevel = levels.length == 2 ? 'heavy' : 'unknown';
+        expect(
+            features
+                .map((f) => (f['properties'] as Map)[congestionPropertyKey]),
+            ['low', lastLevel]);
+        final lines = features
+            .map((f) => (f['geometry'] as Map)['coordinates'] as List)
+            .toList();
+        expect(lines.first.last, lines.last.first);
+        expect(
+            [...lines.first, lines.last.last],
+            navNextBillionMap.routeLines.single
+                .map((p) => [p.longitude, p.latitude]));
+      });
+    }
+
+    test('selecting a visible alternative keeps its original index', () async {
+      final platform = MockNBNavigationPlatform();
+      NBNavigation.setNBNavigationPlatform(platform);
+      addTearDown(() =>
+          NBNavigation.setNBNavigationPlatform(NBNavigationPlatform.instance));
+      final listeners = <OnFeatureInteractionCallback>[];
+      when(mockMapController.onFeatureTapped).thenReturn(listeners);
+      final overlay = await NavNextBillionMap.createWithAssetManager(
+          mockMapController, mockAssetManager);
+      final second = overview([]);
+      when(platform.captureRouteDurationSymbol(second, any))
+          .thenAnswer((_) async => null);
+      when(platform.findSelectedRouteIndex(any, any))
+          .thenAnswer((_) async => 0);
+      await overlay.drawRoute([overview([], empty: true), second]);
+      final selected = Completer<int>();
+      overlay.addRouteSelectedListener(selected.complete);
+      listeners.single(
+          'routeLine', const Point(0, 0), const LatLng(38.5, -120.2));
+      expect(await selected.future.timeout(const Duration(seconds: 3)), 1);
+      expect(overlay.retrievePrimaryRouteIndex(), 1);
     });
 
     test('should create NavNextBillionMap', () {

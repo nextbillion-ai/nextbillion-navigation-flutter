@@ -394,29 +394,45 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
             !s.shortest &&
             s.source != NavigationRouteMode.onlineOnly)
           const ListTile(
-              subtitle: Text(
-                  'Left turn, right turn and geofence ID avoidances apply only to online routes.')),
+              subtitle:
+                  Text('Geofence ID avoidances apply only to online routes.')),
         if (s.vehicle == Vehicle.car)
           _choice(
               'Allowed access',
               s.access,
               {'none': 'Default', 'taxi': 'Taxi', 'hov': 'HOV'},
               (v) => s.access = v),
-        if (s.onlineFlexible) ...[
-          _toggle('honor', 'Honor restrictions'),
+        if (s.supportsRestrictions) _toggle('honor', 'Honor restrictions'),
+        if (s.supportsEmissions)
           _chips('Emission classes', SupportedEmissionClass.values, s.emissions,
               (v) => v.name),
-        ] else
+        if (s.vehicle == Vehicle.truck) ...[
+          _choice(
+              'Fuel type',
+              s.truck.fuel?.name ?? '',
+              {
+                '': 'Default',
+                for (final v in SupportedFuelType.values)
+                  v.name: v.name.toUpperCase()
+              },
+              (v) => s.truck.fuel = SupportedFuelType.fromValue(v)),
+          _choice(
+              'ADR tunnel code',
+              s.truck.tunnel?.code ?? '',
+              {
+                '': 'Automatic',
+                for (final v in TunnelRestrictionCode.values) v.code: v.code
+              },
+              (v) => s.truck.tunnel = TunnelRestrictionCode.fromValue(v)),
+        ],
+        if (s.supportsEmissions &&
+            s.emissions.isNotEmpty &&
+            (s.vehicle == Vehicle.car || s.vehicle == Vehicle.taxi))
           const ListTile(
-              subtitle: Text(
-                  'Tolls, emission classes and restriction policy require online Flexible routing.')),
+              subtitle: Text('Car emission classes require online routing.')),
         _chips(
             'Road information',
-            SupportedRoadInfo.values.where((v) =>
-                v == SupportedRoadInfo.maxSpeed ||
-                s.onlineFlexible &&
-                    (v != SupportedRoadInfo.truckRoute ||
-                        s.vehicle == Vehicle.truck)),
+            SupportedRoadInfo.values.where(s.supportsInfo),
             s.roadInfo,
             (v) => v.description.replaceAll('_', ' ')),
         _choice(
@@ -553,17 +569,30 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
             [
               ListTile(
                 title: const Text('Tile server'),
-                subtitle: DropdownButton<bool>(
-                  value: s.tomTom,
+                subtitle: DropdownButton<WellKnownTileServer>(
+                  value: s.tileServer,
                   isExpanded: true,
                   itemHeight: null,
                   items: const [
-                    DropdownMenuItem(value: true, child: Text('TomTom')),
                     DropdownMenuItem(
-                        value: false, child: Text('MapTiler (online only)')),
+                        value: WellKnownTileServer.nbTomtom,
+                        child: Text('TomTom')),
+                    DropdownMenuItem(
+                        value: WellKnownTileServer.nbTomtomOrbis,
+                        child: Text('TomTom Orbis')),
+                    DropdownMenuItem(
+                        value: WellKnownTileServer.nbMapTiler,
+                        child: Text('MapTiler (online only)')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setState(() => s.flags['mapTiler'] = !v);
+                    if (v == null) return;
+                    setState(() {
+                      s.flags['mapTiler'] = v == WellKnownTileServer.nbMapTiler;
+                      if (s.tomTom) {
+                        s.flags['orbis'] =
+                            v == WellKnownTileServer.nbTomtomOrbis;
+                      }
+                    });
                   },
                 ),
               ),
@@ -602,7 +631,7 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
                   onTap: () => _apply(maps: true)),
             ],
             subtitle:
-                '${sourceLabels[s.source]} · ${s.tomTom ? "TomTom" : "MapTiler"}'),
+                '${sourceLabels[s.source]} · ${!s.tomTom ? "MapTiler" : s.enabled("orbis") ? "TomTom Orbis" : "TomTom"}'),
         _choice(
             'Distance units',
             s.units,
@@ -642,6 +671,15 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
           _toggle('custom', 'Use native custom style'),
           _toggle('dissolve', 'Dissolve traveled route'),
           _toggle('speedometer', 'Speedometer'),
+          if (s.enabled('speedometer'))
+            _choice(
+                'Speedometer style',
+                s.speedometerStyle,
+                const {
+                  SpeedometerStyle.circle: 'Circle',
+                  SpeedometerStyle.square: 'Square',
+                },
+                (v) => s.speedometerStyle = v),
           _toggle('arrival', 'Arrival dialog (full screen)'),
           _toggle('tunnel', 'Dark mode in tunnels',
               help: 'On iOS use system dark mode.'),

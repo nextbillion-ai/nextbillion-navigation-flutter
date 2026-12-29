@@ -104,4 +104,24 @@ void main() {
     expect(toll.tollInfo!.single.longitude, isNull);
     expect(route.roadInfo!['toll_info'], hasLength(3));
   });
+
+  test('partial toll records preserve data without claiming zero matches', () {
+    final info = {
+      'toll': [
+        {'offset': 1.0, 'length': 2},
+        {'value': 'all'}
+      ],
+      'toll_info': [null],
+    };
+    final route =
+        DirectionsRoute.fromJsonWithOption({'road_info': info}, options);
+    final cached = DirectionsRoute.fromJson(
+        jsonDecode(jsonEncode(route)) as Map<String, dynamic>);
+    expect(cached.roadInfo, info);
+    expect(cached.toll!.segments, hasLength(2));
+    expect(cached.toll!.segments!.first.offset, 1);
+    expect(cached.toll!.segments!.first.value, isNull);
+    expect(cached.toll!.segments!.last.offset, isNull);
+    expect(cached.toll!.tollInfo, isNull);
+  });
 }

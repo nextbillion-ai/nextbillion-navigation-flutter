@@ -26,9 +26,8 @@ jobs:
       - name: Run analyzer
         run: flutter analyze lib
 
-      - name: Run tests with coverage
-        run: |
-          flutter test --coverage          
+      - name: Run unit and widget tests with coverage
+        run: flutter test --coverage test widget_test
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v2

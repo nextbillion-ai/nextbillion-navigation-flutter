@@ -32,12 +32,17 @@ class Intersection {
     return Intersection(
       bearings: [for (final i in valid) rawBearings[i] as num],
       classes: (map['classes'] as List?)?.whereType<String>().toList() ?? [],
+      // Keep partial entry arrays partial. Missing directions are unknown.
       entry: rawEntry == null
           ? []
-          : [for (final i in valid) i < rawEntry.length && rawEntry[i] == true],
+          : [
+              for (final i in valid)
+                if (i < rawEntry.length) rawEntry[i]
+            ],
       inCount: index(map['intersection_in'] ?? map['in']),
       lanes: (map['lanes'] as List?)
-          ?.map((lane) => Lane.fromJson((lane as Map).cast<String, dynamic>()))
+          ?.whereType<Map>()
+          .map((lane) => Lane.fromJson(lane.cast<String, dynamic>()))
           .toList(),
       outCount: index(map['intersection_out'] ?? map['out']),
       location: map['location'] != null

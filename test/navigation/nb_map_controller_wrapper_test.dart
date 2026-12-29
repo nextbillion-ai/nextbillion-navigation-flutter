@@ -32,8 +32,7 @@ void main() {
     expect(mapControllerWrapper.disposed, equals(true));
   });
 
-  test('onFeatureTapped should call onFeatureTapped on the controller',
-      () async {
+  test('onFeatureTapped should call onFeatureTapped on the controller', () {
     final List<OnFeatureInteractionCallback> onFeatureInteractionCallbacks = [];
 
     when(mockController.onFeatureTapped)
@@ -43,14 +42,13 @@ void main() {
         equals(onFeatureInteractionCallbacks));
   });
 
-  test('resizeWebMap should call resizeWebMap on the controller', () async {
+  test('resizeWebMap should call resizeWebMap on the controller', () {
     mapControllerWrapper.resizeWebMap();
 
     verify(mockController.resizeWebMap()).called(1);
   });
 
-  test('forceResizeWebMap should call forceResizeWebMap on the controller',
-      () async {
+  test('forceResizeWebMap should call forceResizeWebMap on the controller', () {
     mapControllerWrapper.forceResizeWebMap();
 
     verify(mockController.forceResizeWebMap()).called(1);
@@ -422,20 +420,6 @@ void main() {
     const language = 'en';
     await mapControllerWrapper.setMapLanguage(language);
     verify(mockController.setMapLanguage(language)).called(1);
-  });
-
-  test('setTelemetryEnabled should call setTelemetryEnabled on the controller',
-      () async {
-    const enabled = true;
-    await mapControllerWrapper.setTelemetryEnabled(enabled);
-    verify(mockController.setTelemetryEnabled(enabled)).called(1);
-  });
-
-  test('getTelemetryEnabled should call getTelemetryEnabled on the controller',
-      () async {
-    when(mockController.getTelemetryEnabled()).thenAnswer((_) async => true);
-    await mapControllerWrapper.getTelemetryEnabled();
-    verify(mockController.getTelemetryEnabled()).called(1);
   });
 
   test('addSymbol should call addSymbol on the controller', () async {

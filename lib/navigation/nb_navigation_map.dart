@@ -20,6 +20,10 @@ class NavNextBillionMap implements NavigationMap {
   int _primaryRouteIndex = 0;
   final List<DirectionsRoute> _routes = [];
   bool _disposed = false;
+  int _revision = 0;
+
+  bool _current(int revision) =>
+      revision == _revision && !_disposed && !controller.disposed;
 
   NavNextBillionMap._create(this.controller,
       {this.routeLineProperties = const RouteLineProperties()});
@@ -183,56 +187,45 @@ class NavNextBillionMap implements NavigationMap {
   /// The [primaryRouteIndex] parameter is used to determine the primary route to be drawn. Default is 0.
   @override
   Future<void> drawRoute(List<DirectionsRoute> routes,
-      {int primaryRouteIndex = 0}) async {
-    assert(primaryRouteIndex >= 0 && primaryRouteIndex < routes.length,
-        "primaryRouteIndex should be between 0 and routes.length - 1 inclusive.");
+          {int primaryRouteIndex = 0}) =>
+      _draw(routes, primaryRouteIndex, independent: false);
 
-    if (_disposed || controller.disposed) {
-      return;
-    }
-
-    if (routes.isEmpty) {
-      return;
-    }
-
-    await clearRoute();
-    _routes.addAll(routes);
-    _primaryRouteIndex = primaryRouteIndex;
-    _isIndependentRoute = false;
-    await _drawRoutesFeatureCollections();
-    await _drawWayPoints();
-    await _drawRouteDurationSymbol();
-  }
-
-  /// Draws the route on the map based on the provided [routes].
-  /// it clears the previous route before drawing the new one.
-  /// and then draws the route line, waypoints, and route duration symbol.
-  /// This method is used when there are multiple origin and destination routes.
-  /// The [primaryRouteIndex] parameter is used to determine the primary route to be drawn. Default is 0.
+  /// Draw routes with independent origin and destination markers.
   @override
   Future<void> drawIndependentRoutes(List<DirectionsRoute> routes,
-      {int primaryRouteIndex = 0}) async {
-    assert(primaryRouteIndex >= 0 && primaryRouteIndex < routes.length,
-        "primaryRouteIndex should be between 0 and routes.length - 1 inclusive.");
+          {int primaryRouteIndex = 0}) =>
+      _draw(routes, primaryRouteIndex, independent: true);
 
-    if (_disposed || controller.disposed) {
+  Future<void> _draw(List<DirectionsRoute> routes, int index,
+      {required bool independent}) async {
+    assert(index >= 0 && index < routes.length,
+        'primaryRouteIndex must refer to a route.');
+    if (_disposed ||
+        controller.disposed ||
+        index < 0 ||
+        index >= routes.length) {
       return;
     }
-
-    if (routes.isEmpty) {
-      return;
+    // Snapshot before yielding. A caller can replace or clear its list while
+    // the native map is updating its sources.
+    final snapshot = List<DirectionsRoute>.of(routes);
+    final revision = ++_revision;
+    await _reset(revision);
+    if (!_current(revision)) return;
+    _routes.addAll(snapshot);
+    _primaryRouteIndex = index;
+    _isIndependentRoute = independent;
+    await _drawRoutesFeatureCollections(revision);
+    if (!_current(revision)) return;
+    if (independent) {
+      await _drawWayPointsWithRoutes(revision);
+    } else {
+      await _drawWayPoints(revision);
     }
-
-    await clearRoute();
-    _routes.addAll(routes);
-    _primaryRouteIndex = primaryRouteIndex;
-    _isIndependentRoute = true;
-    await _drawRoutesFeatureCollections();
-    await _drawWayPointsWithRoutes();
-    await _drawRouteDurationSymbol();
+    if (_current(revision)) await _drawRouteDurationSymbol(revision);
   }
 
-  Future<void> _drawRoutesFeatureCollections() async {
+  Future<void> _drawRoutesFeatureCollections(int revision) async {
     if (_disposed || controller.disposed) {
       return;
     }
@@ -264,24 +257,17 @@ class NavNextBillionMap implements NavigationMap {
         routeLineFeatures.reversed.toList();
     await safeSetGeoJsonSource(
         routeShieldSourceId, buildFeatureCollection(reversed));
+    if (!_current(revision)) return;
     await safeSetGeoJsonSource(routeSourceId, buildFeatureCollection(reversed));
   }
 
   List<Map<String, dynamic>> _buildCongestionFeatureCollection(
       DirectionsRoute route, bool isPrimary) {
-    final List<Map<String, dynamic>> routeCollectionFeatures = [];
-    final List<LatLng> line =
-        decode(route.geometry ?? '', route.effectiveGeometryPrecision);
+    final line = decode(route.geometry ?? '', route.effectiveGeometryPrecision);
+    // Keep an index for every alternative, including overview=none.
     routeLines.add(line);
-    // LineOptions lineOptions = LineOptions(geometry: line);
-    // Map<String, dynamic> geoJson = Line("routeLine", lineOptions).toGeoJson();
-    // routeCollectionFeatures.add(geoJson);
-
-    // geoJson["properties"][primaryRoutePropertyKey] = isPrimary ? "true" : "false";
-    final List<Map<String, dynamic>> congestionGeoJson =
-        _buildCongestionFeatureFromRoute(line, route.congestion, isPrimary);
-    routeCollectionFeatures.addAll(congestionGeoJson);
-    return routeCollectionFeatures;
+    if (line.length < 2) return [];
+    return _buildCongestionFeatureFromRoute(line, route.congestion, isPrimary);
   }
 
   List<Map<String, dynamic>> _buildCongestionFeatureFromRoute(
@@ -304,35 +290,29 @@ class NavNextBillionMap implements NavigationMap {
       return congestionFeatures;
     }
 
-    List<LatLng> segmentCoordinates = [coordinates[0]];
-    CongestionLevel currentCongestionLevel = congestion[0];
-
-    for (int i = 0; i < congestion.length; i++) {
-      final CongestionLevel congestionLevel = congestion[i];
-      segmentCoordinates.add(coordinates[i + 1]);
-
-      if (i == congestion.length - 1 ||
-          currentCongestionLevel != congestionLevel) {
-        final Map<String, dynamic> geoJson =
-            Line("routeLine", LineOptions(geometry: segmentCoordinates))
-                .toGeoJson();
-        geoJson["properties"] = {
-          congestionPropertyKey: currentCongestionLevel.description,
-          primaryRoutePropertyKey: isPrimary.toString()
-        };
-        congestionFeatures.add(geoJson);
-
-        if (i != congestion.length - 1) {
-          segmentCoordinates = [coordinates[i + 1]];
-          currentCongestionLevel = congestionLevel;
-        }
-      }
+    // Each level belongs to an edge. Consecutive runs share their end
+    // vertex. Missing trailing levels must never shorten the route.
+    var start = 0;
+    var level = congestion.first;
+    for (var end = 1; end < coordinates.length; end++) {
+      final next =
+          end < congestion.length ? congestion[end] : CongestionLevel.unknown;
+      if (end < coordinates.length - 1 && level == next) continue;
+      final segment = coordinates.sublist(start, end + 1);
+      final geoJson =
+          Line("routeLine", LineOptions(geometry: segment)).toGeoJson();
+      geoJson["properties"] = {
+        congestionPropertyKey: level.description,
+        primaryRoutePropertyKey: isPrimary.toString()
+      };
+      congestionFeatures.add(geoJson);
+      start = end;
+      level = next;
     }
-
     return congestionFeatures;
   }
 
-  Future<void> _drawWayPoints() async {
+  Future<void> _drawWayPoints(int revision) async {
     if (_disposed || controller.disposed) {
       return;
     }
@@ -341,59 +321,33 @@ class NavNextBillionMap implements NavigationMap {
     }
     final route = _routes[_primaryRouteIndex];
     final List<Map<String, dynamic>> wayPoints = [];
-    final Coordinate origin =
-        route.legs.first.steps!.first.maneuver!.coordinate!;
-    final Coordinate destination =
-        route.legs.last.steps!.last.maneuver!.coordinate!;
-    final originGeo = _generateWaypointSymbolGeo(origin, originMarkerName);
-    wayPoints.add(originGeo);
-
-    if (route.legs.length > 1) {
-      for (int i = 0; i < route.legs.length - 1; i++) {
-        final Leg leg = route.legs[i];
-        final Coordinate? destination = leg.steps?.last.maneuver?.coordinate;
-        if (destination != null) {
-          final String waypointName = "$destinationMarkerName${i + 1}";
-          final wayPointGeo =
-              _generateWaypointSymbolGeo(destination, waypointName);
-          wayPoints.add(wayPointGeo);
-          if (_disposed || controller.disposed) {
-            return;
-          }
-          await _buildWaypointNumberView(waypointName, i + 1);
-        }
-      }
-    }
-
-    final desGeo =
-        _generateWaypointSymbolGeo(destination, destinationMarkerName);
-    wayPoints.add(desGeo);
+    _addWaypoint(wayPoints, _start(route), originMarkerName);
+    await _addIntermediaryWaypoints(wayPoints, route, revision);
+    if (!_current(revision)) return;
+    _addWaypoint(wayPoints, _end(route), destinationMarkerName);
 
     await safeSetGeoJsonSource(
         waypointSourceId, buildFeatureCollection(wayPoints));
   }
 
-  Future<void> _drawWayPointsWithRoutes() async {
+  Future<void> _drawWayPointsWithRoutes(int revision) async {
     if (_disposed || controller.disposed) {
       return;
     }
 
     final List<Map<String, dynamic>> wayPoints = [];
     final DirectionsRoute primaryRoute = _routes[_primaryRouteIndex];
-    final Coordinate origin =
-        primaryRoute.legs.first.steps!.first.maneuver!.coordinate!;
-    final Coordinate destination =
-        primaryRoute.legs.last.steps!.last.maneuver!.coordinate!;
+    final origin = _start(primaryRoute);
+    final destination = _end(primaryRoute);
 
     _addWaypoint(wayPoints, origin, originMarkerName);
-    _addIntermediaryWaypoints(wayPoints, primaryRoute);
+    await _addIntermediaryWaypoints(wayPoints, primaryRoute, revision);
+    if (!_current(revision)) return;
     _addWaypoint(wayPoints, destination, destinationMarkerName);
 
     for (final route in _routes) {
-      final Coordinate? startCoordinate =
-          route.legs.first.steps?.first.maneuver?.coordinate;
-      final Coordinate? endCoordinate =
-          route.legs.last.steps?.last.maneuver?.coordinate;
+      final startCoordinate = _start(route);
+      final endCoordinate = _end(route);
 
       if (!_coordinatesEqual(startCoordinate, origin)) {
         _addWaypoint(wayPoints, startCoordinate, originMarkerName);
@@ -408,6 +362,12 @@ class NavNextBillionMap implements NavigationMap {
         waypointSourceId, buildFeatureCollection(wayPoints));
   }
 
+  Coordinate? _start(DirectionsRoute route) =>
+      route.legs.firstOrNull?.steps?.firstOrNull?.maneuver?.coordinate;
+
+  Coordinate? _end(DirectionsRoute route) =>
+      route.legs.lastOrNull?.steps?.lastOrNull?.maneuver?.coordinate;
+
   void _addWaypoint(List<Map<String, dynamic>> wayPoints,
       Coordinate? coordinate, String markerName) {
     if (coordinate != null) {
@@ -416,18 +376,20 @@ class NavNextBillionMap implements NavigationMap {
     }
   }
 
-  Future<void> _addIntermediaryWaypoints(
-      List<Map<String, dynamic>> wayPoints, DirectionsRoute route) async {
+  Future<void> _addIntermediaryWaypoints(List<Map<String, dynamic>> wayPoints,
+      DirectionsRoute route, int revision) async {
     for (int i = 0; i < route.legs.length - 1; i++) {
       final Leg leg = route.legs[i];
-      final Coordinate? destination = leg.steps?.last.maneuver?.coordinate;
+      final Coordinate? destination =
+          leg.steps?.lastOrNull?.maneuver?.coordinate;
       if (destination != null) {
         final String waypointName = "$destinationMarkerName${i + 1}";
         _addWaypoint(wayPoints, destination, waypointName);
         if (_disposed || controller.disposed) {
           return;
         }
-        await _buildWaypointNumberView(waypointName, i + 1);
+        await _buildWaypointNumberView(waypointName, i + 1, revision);
+        if (!_current(revision)) return;
       }
     }
   }
@@ -452,12 +414,13 @@ class NavNextBillionMap implements NavigationMap {
     return coordinateGeo;
   }
 
-  Future<void> _buildWaypointNumberView(String waypointName, int index) async {
-    if (_disposed || controller.disposed) {
+  Future<void> _buildWaypointNumberView(
+      String waypointName, int index, int revision) async {
+    if (!_current(revision)) {
       return;
     }
     final image = await NBNavigation.captureRouteWaypoints(index);
-    if (_disposed || controller.disposed) {
+    if (!_current(revision)) {
       return;
     }
     if (image != null) {
@@ -465,7 +428,7 @@ class NavNextBillionMap implements NavigationMap {
     }
   }
 
-  Future<void> _drawRouteDurationSymbol() async {
+  Future<void> _drawRouteDurationSymbol(int revision) async {
     if (_disposed || controller.disposed) {
       return;
     }
@@ -473,8 +436,8 @@ class NavNextBillionMap implements NavigationMap {
     for (int i = 0; i < _routes.length; i++) {
       final DirectionsRoute route = _routes[i];
       final bool isPrimary = i == _primaryRouteIndex;
-      final List<LatLng> line =
-          decode(route.geometry ?? '', route.effectiveGeometryPrecision);
+      final line = routeLines[i];
+      if (line.length < 2) continue;
       final LatLng centerPoint = line[line.length ~/ 2];
       final SymbolOptions durationSymbol = SymbolOptions(
           geometry: LatLng(centerPoint.latitude, centerPoint.longitude));
@@ -489,21 +452,22 @@ class NavNextBillionMap implements NavigationMap {
       if (_disposed || controller.disposed) {
         return;
       }
-      await _setRouteDurationSymbol(durationSymbolKey, i, route);
+      await _setRouteDurationSymbol(durationSymbolKey, i, route, revision);
+      if (!_current(revision)) return;
     }
     await safeSetGeoJsonSource(
         routeDurationSourceId, buildFeatureCollection(durationSymbols));
   }
 
-  Future<void> _setRouteDurationSymbol(
-      String durationSymbolKey, int index, DirectionsRoute route) async {
-    if (_disposed || controller.disposed) {
+  Future<void> _setRouteDurationSymbol(String durationSymbolKey, int index,
+      DirectionsRoute route, int revision) async {
+    if (!_current(revision)) {
       return;
     }
     final image = await NBNavigation.captureRouteDurationSymbol(
         route, index == _primaryRouteIndex);
 
-    if (_disposed || controller.disposed) {
+    if (!_current(revision)) {
       return;
     }
     if (image != null) {
@@ -569,23 +533,28 @@ class NavNextBillionMap implements NavigationMap {
 
   /// Clears the currently displayed route from the map.
   @override
-  Future<void> clearRoute() async {
-    await clearSources();
+  Future<void> clearRoute() => _reset(++_revision);
+
+  Future<void> _reset(int revision) async {
     routeLines.clear();
     _primaryRouteIndex = 0;
     _routes.clear();
     _isIndependentRoute = false;
+    await _clearSources(revision);
   }
 
-  Future<void> clearSources() async {
-    if (_disposed || controller.disposed) {
-      return;
+  Future<void> clearSources() => _clearSources(++_revision);
+
+  Future<void> _clearSources(int revision) async {
+    for (final source in [
+      routeShieldSourceId,
+      routeSourceId,
+      waypointSourceId,
+      routeDurationSourceId
+    ]) {
+      if (!_current(revision)) return;
+      await safeSetGeoJsonSource(source, buildFeatureCollection([]));
     }
-    await safeSetGeoJsonSource(routeShieldSourceId, buildFeatureCollection([]));
-    await safeSetGeoJsonSource(routeSourceId, buildFeatureCollection([]));
-    await safeSetGeoJsonSource(waypointSourceId, buildFeatureCollection([]));
-    await safeSetGeoJsonSource(
-        routeDurationSourceId, buildFeatureCollection([]));
   }
 
   void _addListeners() {
@@ -615,22 +584,28 @@ class NavNextBillionMap implements NavigationMap {
       return;
     }
     try {
-      final routeIndex = await NBNavigationPlatform.instance
-          .findSelectedRouteIndex(clickedPoint, routeLines);
-      if (_disposed || controller.disposed) return;
-      if (routeIndex != null &&
-          routeIndex >= 0 &&
-          routeIndex < routeLines.length &&
-          routeIndex != _primaryRouteIndex) {
-        _primaryRouteIndex = routeIndex;
-        if (_isIndependentRoute) {
-          await drawIndependentRoutes(List.from(_routes),
-              primaryRouteIndex: _primaryRouteIndex);
-        } else {
-          await drawRoute(List.from(_routes),
-              primaryRouteIndex: _primaryRouteIndex);
-        }
-        if (_onRouteSelectedCallback != null) {
+      final revision = _revision;
+      final visible = [
+        for (var i = 0; i < routeLines.length; i++)
+          if (routeLines[i].length >= 2) i
+      ];
+      if (visible.isEmpty) return;
+      final selected = await NBNavigation._nbNavigationPlatform
+          .findSelectedRouteIndex(
+              clickedPoint, [for (final i in visible) routeLines[i]]);
+      if (!_current(revision) ||
+          selected == null ||
+          selected < 0 ||
+          selected >= visible.length) {
+        return;
+      }
+      final routeIndex = visible[selected];
+      if (routeIndex < routeLines.length && routeIndex != _primaryRouteIndex) {
+        final drawing =
+            _draw(_routes, routeIndex, independent: _isIndependentRoute);
+        final nextRevision = _revision;
+        await drawing;
+        if (_current(nextRevision)) {
           _onRouteSelectedCallback?.call(routeIndex);
         }
       }

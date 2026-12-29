@@ -12,6 +12,15 @@ enum NavigationThemeMode {
   dark,
 }
 
+/// Appearance of the native speed indicator during navigation.
+enum SpeedometerStyle {
+  /// Circular speed indicator with a speed limit badge.
+  circle,
+
+  /// Vertical card with the speed limit above the current speed.
+  square,
+}
+
 class NavigationLauncherConfig {
   /// The selected route for navigation.
   DirectionsRoute route;
@@ -61,6 +70,10 @@ class NavigationLauncherConfig {
   /// If set to false, the speedometer will not be shown during navigation.
   bool? showSpeedometer;
 
+  /// Selected when full-screen or embedded navigation starts. The style stays
+  /// fixed for that session. Use [showSpeedometer] to hide the indicator.
+  SpeedometerStyle speedometerStyle;
+
   /// Indicates whether to automatically switch to dark mode when entering a tunnel.
   /// If set to true, the navigation view will switch to dark mode when the user enters a tunnel.
   /// If set to false, the navigation view will keep the current theme mode in tunnels.
@@ -90,6 +103,7 @@ class NavigationLauncherConfig {
     this.navigationMapStyleUrl,
     this.showArriveDialog = true,
     this.showSpeedometer = true,
+    this.speedometerStyle = SpeedometerStyle.circle,
     this.darkModeInTunnel = true,
   });
 
@@ -105,6 +119,7 @@ class NavigationLauncherConfig {
       'navigationMapStyleUrl': navigationMapStyleUrl,
       'showArriveDialog': showArriveDialog,
       'showSpeedometer': showSpeedometer,
+      'speedometerStyle': speedometerStyle.name,
       'darkModeInTunnel': darkModeInTunnel,
       // 'maxNavCameraTilt': maxNavCameraTilt,
       // 'minNavCameraTilt': minNavCameraTilt,

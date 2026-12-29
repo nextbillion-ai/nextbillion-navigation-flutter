@@ -16,6 +16,70 @@ void main() {
         'language': 'zh-Hant-TW'
       };
 
+  test('fuel and ADR codes survive cache, including legacy combined codes', () {
+    for (final fuel in SupportedFuelType.values) {
+      for (final code in TunnelRestrictionCode.values) {
+        final params = RouteRequestParams.fromJson({
+          ...options(),
+          'fuelType': fuel.name,
+          'tunnelRestrictionCode': code.code.replaceAll('|', '/'),
+        });
+        expect(params.fuelType, fuel);
+        expect(params.tunnelRestrictionCode, code);
+        expect(params.toJson()['tunnelRestrictionCode'], code.code);
+        expect(params.toJson()['fuelType'], fuel.name);
+        params.tunnelRestrictionCode = null;
+        params.fuelType = null;
+        expect(params.toJson()['fuelType'], isNull);
+        expect(params.toJson()['tunnelRestrictionCode'], isNull);
+      }
+    }
+    expect(TunnelRestrictionCode.fromValue('unsupported'), isNull);
+    expect(SupportedFuelType.fromValue('unsupported'), isNull);
+  });
+
+  test('legacy road events stay out of requests and restored road info', () {
+    const fields = [
+      'max_speed',
+      'truck_route',
+      'toll_distance',
+      'toll_cost',
+      'toll_info',
+      'toll'
+    ];
+    expect(SupportedRoadInfo.values.map((v) => v.description), fields);
+    final legacy = {
+      'hazard': [
+        {'offset': 2, 'value': 'sharp_curve'}
+      ],
+      'fixed_speed_camera': [],
+      'toll': [
+        {'offset': 3, 'length': 2, 'value': 'hgv'}
+      ],
+      'future_field': true,
+    };
+    final route = DirectionsRoute.fromJson({
+      'routeOptions': {
+        ...options(),
+        'roadInfo': ['hazard', 'toll', 'fixed_speed_camera']
+      },
+      'legs': [],
+      'road_info': legacy,
+    });
+    expect(route.routeOptions!.toJson()['roadInfo'], ['toll']);
+    expect(route.roadInfo!.keys, unorderedEquals(['toll', 'future_field']));
+    expect(legacy, contains('hazard'));
+    expect(legacy, contains('fixed_speed_camera'));
+    final restored = DirectionsRoute.fromJson(route.toJson());
+    expect(restored.roadInfo, route.roadInfo);
+    expect(restored.toll!.segments!.single.value, 'hgv');
+    expect(restored.toll!.segments!.single.length, 2);
+    restored.roadInfo = {'toll': []};
+    expect(restored.toll!.segments, isEmpty);
+    restored.roadInfo = {'toll_distance': 200};
+    expect(restored.toll!.segments, isNull);
+  });
+
   test(
       'new routing parameters survive the Flutter codec and cached option round trip',
       () {

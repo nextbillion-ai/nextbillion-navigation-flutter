@@ -4,6 +4,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 
 void main() {
+  test('leg annotations keep their own index and short entry arrays stay short',
+      () {
+    final leg = Leg.fromJson({
+      'annotation': {
+        'congestion': ['low', null, 'heavy']
+      }
+    });
+    expect(leg.congestion,
+        [CongestionLevel.low, CongestionLevel.unknown, CongestionLevel.heavy]);
+    expect((leg.toJson()['annotation'] as Map)['congestion'],
+        ['low', null, 'heavy']);
+    final cross = Intersection.fromJson({
+      'bearings': [0, 45, 90],
+      'entry': [true]
+    });
+    expect(cross.entry, [true]);
+    expect(cross.toJson()['entry'], [true]);
+  });
+
   test('explicit precision wins, missing or invalid precision uses the format',
       () {
     final options = RouteRequestParams(

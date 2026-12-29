@@ -2,6 +2,7 @@ import Flutter
 import Foundation
 import CoreLocation
 import NbmapCoreNavigation
+import NbmapNavigation
 import UIKit
 @testable import nb_navigation_flutter
 
@@ -11,6 +12,12 @@ import UIKit
 struct NavigationRegressionTests {
     @MainActor
     static func main() throws {
+        precondition(Convert.speedViewStyle(from: nil) == .circle)
+        precondition(Convert.speedViewStyle(from: [:]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "circle"]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "future"]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "square", "showSpeedometer": false]) == .square)
+        print("PASS: speedometer style is independent of visibility and defaults to circle")
         let options = Convert.convertRouteRequestParams(arguments: """
         {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}
         """)!
@@ -146,19 +153,69 @@ struct NavigationRegressionTests {
         }
         let codec = FlutterStandardMessageCodec.sharedInstance()
         let upgraded = Convert.convertRouteRequestParams(arguments: """
-        {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","mode":"truck","truckAxleCount":6,"emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info"],"language":"zh-Hant-TW"}
+        {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","mode":"truck","truckAxleCount":6,"fuelType":"lng","tunnelRestrictionCode":"B|D","emissionClasses":["euro5","euro6"],"honorRestrictions":true,"hazmatType":["gas","flammable_liquid","toxic"],"roadInfo":["toll_distance","toll_cost","toll_info","hazard","fixed_speed_camera","toll"],"language":"zh-Hant-TW"}
         """)!
         let upgradedMap = codec.decode(codec.encode(Convert.convertRouteOptionsToMap(routeOptions: upgraded))) as! [String: Any]
+        precondition(upgradedMap["fuelType"] as? String == "lng")
+        precondition(upgradedMap["tunnelRestrictionCode"] as? String == "B|D")
         precondition(upgradedMap["truckAxleCount"] as? Int == 6)
         precondition(upgradedMap["honorRestrictions"] as? Bool == true)
         precondition(upgradedMap["emissionClasses"] as? [String] == ["euro5", "euro6"])
         precondition(Set(upgradedMap["hazmatType"] as! [String]) == Set(["gas", "flammable_liquid", "toxic"]))
-        precondition(upgradedMap["roadInfo"] as? [String] == ["toll_distance", "toll_cost", "toll_info"])
+        precondition(upgradedMap["roadInfo"] as? [String] == ["toll_distance", "toll_cost", "toll_info", "hazard", "fixed_speed_camera", "toll"])
         precondition(upgradedMap["language"] as? String == "zh-Hant-TW")
         print("PASS: new truck, emission, restriction, multi-hazmat and toll options survive Flutter codec")
 
+        func encodedRoadInfo(_ fields: [String: Any]) throws -> [String: Any] {
+            var raw = Convert.jsonStringToDictionary(json)
+            raw["road_info"] = fields
+            let payload = try JSONSerialization.data(withJSONObject: raw)
+            let route = Convert.modifyRoute(routeOptions: options,
+                routeJson: String(decoding: payload, as: UTF8.self))!
+            return Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(route))["road_info"] as! [String: Any]
+        }
+        let speedOnly = try encodedRoadInfo(["max_speed": [["offset": 0, "length": 1, "value": 50]]])
+        precondition(speedOnly["toll_info"] == nil && speedOnly["truck_route"] == nil)
+        let emptyLocations = try encodedRoadInfo(["toll_distance": 0, "toll_info": []])
+        precondition((emptyLocations["toll_info"] as? [Any])?.isEmpty == true)
+        let partial = try encodedRoadInfo([
+            "toll_distance": 550,
+            "toll_cost": ["maximum_toll_cost": 6.15, "currency": "USD"],
+            "toll_info": [["name": "Exit", "latitude": 0], ["name": "Gate", "latitude": 1, "longitude": 2]]
+        ])
+        let partialCost = partial["toll_cost"] as! [String: Any]
+        precondition(partialCost["minimum_toll_cost"] == nil && partialCost["maximum_toll_cost"] as? Double == 6.15)
+        let places = partial["toll_info"] as! [[String: Any]]
+        precondition(places.count == 2 && places[0]["longitude"] == nil)
+        print("PASS: missing, empty and partial road information remain distinct")
+
+        let laneJSON = json.replacingOccurrences(of: #""entry":[true,true,true]"#,
+            with: #""entry":[true],"lanes":[{"valid":true,"indications":["left"],"active":true,"valid_indication":"left"}]"#)
+        let laneRoute = Convert.modifyRoute(routeOptions: options, routeJson: laneJSON)!
+        let laneOutput = Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(laneRoute))
+        let laneLeg = (laneOutput["legs"] as! [[String: Any]])[0]
+        let laneStep = (laneLeg["steps"] as! [[String: Any]])[0]
+        let junction = (laneStep["intersections"] as! [[String: Any]])[0]
+        let laneData = (junction["lanes"] as! [[String: Any]])[0]
+        precondition(laneData["active"] as? Bool == true && laneData["valid_indication"] as? String == "left")
+        precondition(junction["entry"] as? [Bool] == [true])
+
+        let primaryOptions = #"{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline","roadInfo":["max_speed"]}"#
+        let alternativeOptions = primaryOptions.replacingOccurrences(of: "max_speed", with: "toll_cost")
+        var alternativeJSON = Convert.jsonStringToDictionary(json)
+        alternativeJSON["routeOptions"] = Convert.jsonStringToDictionary(alternativeOptions)
+        let alternativeText = String(decoding: try JSONSerialization.data(withJSONObject: alternativeJSON), as: UTF8.self)
+        let launched = Convert.convertNavigationRoutes(arguments: ["routeOptions": primaryOptions,
+            "launcherConfig": ["route": json, "routes": [json, alternativeText]]])
+        precondition(launched.0.count == 2)
+        precondition(launched.0[0].routeOptions.roadInfo.map { $0.rawValue } == ["max_speed"])
+        precondition(launched.0[1].routeOptions.roadInfo.map { $0.rawValue } == ["toll_cost"])
+
         var extras = Convert.jsonStringToDictionary(json)
-        extras["road_info"] = ["toll_distance": 0, "toll_cost": ["minimum_toll_cost": 1.5, "maximum_toll_cost": 2.5, "currency": "USD"],
+        extras["road_info"] = ["toll_distance": 0,
+                               "hazard": [["offset": 0, "latitude": 38.5, "longitude": -120.2, "value": "curve"]],
+                               "fixed_speed_camera": [],
+                               "toll": [["offset": 0, "length": 2, "value": "hgv"]], "toll_cost": ["minimum_toll_cost": 1.5, "maximum_toll_cost": 2.5, "currency": "USD"],
                                "toll_info": [["name": "Gate", "latitude": 38.5, "longitude": -120.2]]]
         extras["restriction_violations"] = [["type": "height", "limit": 0, "vehicle_value": 4.5, "offset": 0]]
         let extrasRoute = Convert.modifyRoute(routeOptions: options,
@@ -166,6 +223,12 @@ struct NavigationRegressionTests {
         extrasRoute.json = nil
         let extrasMap = Convert.jsonStringToDictionary(try NavigationRouteCodec.encode(extrasRoute))
         let tolls = extrasMap["road_info"] as! [String: Any]
+        precondition((tolls["hazard"] as! [[String: Any]])[0]["value"] as? String == "curve")
+        precondition((tolls["fixed_speed_camera"] as! [Any]).isEmpty)
+        precondition((tolls["toll"] as! [[String: Any]])[0]["value"] as? String == "hgv")
+        let noPath = NavigationError.routeNotPossibleUnderRestrictions(message: "restricted", details: "{}")
+        precondition(NavigationBridgeError.flutterError(noPath).code == "ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS")
+        precondition(NavigationBridgeError.flutterError(OfflineEmissionClassError()).code == "OFFLINE_EMISSION_CLASS")
         precondition(tolls["toll_distance"] as? Int == 0)
         precondition((tolls["toll_cost"] as! [String: Any])["currency"] as? String == "USD")
         precondition((tolls["toll_info"] as! [[String: Any]]).count == 1)
@@ -362,6 +425,20 @@ struct NavigationRegressionTests {
             launcher.handleMethodCallResult(call: FlutterMethodCall(methodName: method, arguments: invalidArguments)) { reply = $0 as? FlutterError }
             precondition(reply?.code == "INVALID_ARGUMENT")
         }
+        let badStyle: [String: Any] = ["routeOptions": "{\"origin\":[-120.2,38.5],\"destination\":[-120.95,40.7],\"geometry\":\"polyline\"}", "launcherConfig": [
+            "route": json, "themeMode": "system", "useCustomNavigationStyle": true,
+            "navigationMapStyleUrl": "https://["]]
+        var styleError: FlutterError?
+        launcher.handleMethodCallResult(call: FlutterMethodCall(methodName: MethodID.NAVIGATION_LAUNCH_NAVIGATION, arguments: badStyle)) {
+            styleError = $0 as? FlutterError
+        }
+        precondition(styleError?.code == "INVALID_ARGUMENT" && styleError?.message?.contains("URL") == true)
+        let styleView = EmbeddedNavigationView(messenger: RetainingMessenger(), frame: .zero, viewId: 98, args: badStyle)
+        styleError = nil
+        _ = styleView.onListen(withArguments: nil, eventSink: { styleError = $0 as? FlutterError })
+        precondition(styleError?.code == "INVALID_ARGUMENT" && styleError?.message?.contains("URL") == true)
+        styleView.onMethodCall(methodCall: FlutterMethodCall(methodName: "stopNavigation", arguments: nil)) { _ in }
+        print("PASS: invalid map style URL rejected before creating a navigation service")
         let invalidView = EmbeddedNavigationView(messenger: RetainingMessenger(), frame: .zero, viewId: 99, args: invalidArguments)
         var initializationError: FlutterError?
         precondition(invalidView.onListen(withArguments: nil, eventSink: { initializationError = $0 as? FlutterError }) == nil)

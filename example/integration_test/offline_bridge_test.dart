@@ -13,6 +13,11 @@ import 'package:nb_navigation_flutter_example/offline_download_manager.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('offline data version is available before initialization',
+      (tester) async {
+    expect(await NBNavigation.offline.getDataEngineVersion(), '1.12');
+  });
+
   testWidgets('iOS route request conversion rejects malformed types',
       (tester) async {
     final channel = NBNavigationMethodChannelsFactory.nbNavigationChannel;
@@ -219,6 +224,11 @@ void main() {
       (tester) async {
     final offline = NBNavigation.offline;
     final guarded = <String, Future<void> Function()>{
+      'currentProvider': () async {
+        await offline.getCurrentOfflineDataSource();
+      },
+      'switchProvider': () =>
+          offline.switchOfflineDataSource(OfflineDataSource.tomTomOrbis),
       'syncRegions': () => offline.syncRegions(),
       'syncRegions.force': () => offline.syncRegions(force: true),
       'listCountries': () async {
@@ -364,6 +374,33 @@ void main() {
     }
   }, skip: const String.fromEnvironment('ACCESS_KEY').isEmpty);
 
+  testWidgets('navigation switches offline providers and reloads catalogs',
+      (tester) async {
+    final offline = NBNavigation.offline;
+    await offline.initialize();
+    final original = await offline.getCurrentOfflineDataSource();
+    try {
+      for (final source in [
+        OfflineDataSource.tomTomOrbis,
+        OfflineDataSource.tomTom
+      ]) {
+        await offline
+            .switchOfflineDataSource(source)
+            .timeout(const Duration(seconds: 90));
+        expect(await offline.getCurrentOfflineDataSource(), source);
+        expect(await offline.isMapDownloadSupported(), isTrue);
+        expect((await offline.listCountries()).countries, isNotEmpty);
+      }
+    } finally {
+      if (await offline.getCurrentOfflineDataSource() != original) {
+        await offline.switchOfflineDataSource(original);
+      }
+      await offline.shutdown();
+    }
+  },
+      skip: const String.fromEnvironment('ACCESS_KEY').isEmpty,
+      timeout: const Timeout(Duration(minutes: 5)));
+
   testWidgets(
       'published countries, scoped catalogs and explicit data source work on device',
       (tester) async {
@@ -436,6 +473,8 @@ void main() {
         truckSize: [180, 200, 450],
         truckWeight: 3500,
         truckAxleCount: 2,
+        fuelType: SupportedFuelType.diesel,
+        tunnelRestrictionCode: TunnelRestrictionCode.bd,
         emissionClasses: [
           SupportedEmissionClass.euro5,
           SupportedEmissionClass.euro6
@@ -454,6 +493,9 @@ void main() {
       final restored =
           DirectionsRoute.fromJson(response.directionsRoutes.first.toJson());
       expect(restored.routeOptions!.truckAxleCount, 2);
+      expect(restored.routeOptions!.fuelType, SupportedFuelType.diesel);
+      expect(restored.routeOptions!.tunnelRestrictionCode,
+          TunnelRestrictionCode.bd);
       expect(restored.routeOptions!.emissionClasses,
           [SupportedEmissionClass.euro5, SupportedEmissionClass.euro6]);
       expect(restored.routeOptions!.honorRestrictions, isFalse);

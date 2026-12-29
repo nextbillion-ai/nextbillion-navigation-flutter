@@ -459,26 +459,6 @@ class MockMapController extends _i1.Mock implements _i3.MapController {
       ) as _i5.Future<void>);
 
   @override
-  _i5.Future<void> setTelemetryEnabled(bool? enabled) => (super.noSuchMethod(
-        Invocation.method(
-          #setTelemetryEnabled,
-          [enabled],
-        ),
-        returnValue: _i5.Future<void>.value(),
-        returnValueForMissingStub: _i5.Future<void>.value(),
-      ) as _i5.Future<void>);
-
-  @override
-  _i5.Future<bool> getTelemetryEnabled() => (super.noSuchMethod(
-        Invocation.method(
-          #getTelemetryEnabled,
-          [],
-        ),
-        returnValue: _i5.Future<bool>.value(false),
-        returnValueForMissingStub: _i5.Future<bool>.value(false),
-      ) as _i5.Future<bool>);
-
-  @override
   _i5.Future<_i4.Symbol?> addSymbol(
     _i4.SymbolOptions? options, [
     Map<dynamic, dynamic>? data,

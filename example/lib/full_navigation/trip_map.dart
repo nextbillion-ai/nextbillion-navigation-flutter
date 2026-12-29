@@ -166,7 +166,11 @@ class TripMapState extends State<TripMap> {
         await _map?.removeCircle(pin);
         if (!current()) return;
       }
-      if (routes.isEmpty || routes.any((v) => v.geometry?.isNotEmpty != true)) {
+      final points = [
+        for (final route in routes)
+          ...decode(route.geometry ?? '', route.effectiveGeometryPrecision)
+      ];
+      if (points.length < 2) {
         await overlay.clearRoute();
         if (stops.isNotEmpty && current()) {
           final start = stops.first.point;
@@ -185,11 +189,6 @@ class TripMapState extends State<TripMap> {
       }
       await overlay.drawRoute(routes, primaryRouteIndex: index);
       if (!current()) return;
-      final points = [
-        for (final route in routes)
-          ...decode(route.geometry!, route.effectiveGeometryPrecision)
-      ];
-      if (points.length < 2) return;
       await _map?.updateMyLocationTrackingMode(MyLocationTrackingMode.none);
       if (mounted && current()) {
         await _map?.animateCamera(CameraUpdate.newLatLngBounds(

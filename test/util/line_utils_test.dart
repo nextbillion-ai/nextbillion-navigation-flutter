@@ -2,6 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nb_navigation_flutter/nb_navigation_flutter.dart';
 
 void main() {
+  test('incomplete, oversized and out-of-range polylines are discarded', () {
+    for (final input in [
+      '_',
+      '???',
+      '????_',
+      '????!',
+      '????é',
+      '______??',
+      '~~~~~^?'
+    ]) {
+      expect(decode(input, 6), isEmpty, reason: input);
+    }
+  });
+
   test('decode should return a list of LatLng points', () {
     // const encodedPath = 'mk{FcnsxRoMaBiGiAoF_AqB_@cEW{IsB[`CCxD';
     const encodedPath = '}u{FspsxRsLaB';

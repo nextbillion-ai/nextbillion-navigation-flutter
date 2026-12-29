@@ -109,7 +109,7 @@ class RouteDetails extends StatelessWidget {
               in route.restrictionViolations ?? <RouteRestrictionViolation>[])
             ListTile(
                 leading: const Icon(Icons.warning_amber),
-                title: Text(warning.type ?? 'Restriction'),
+                title: Text(warning.type ?? 'Incomplete restriction data'),
                 subtitle: Text([
                   ...?warning.names,
                   if (warning.limit != null) 'Limit ${warning.limit}',

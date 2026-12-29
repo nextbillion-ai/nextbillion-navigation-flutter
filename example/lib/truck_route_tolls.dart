@@ -188,6 +188,13 @@ class RouteRoadInfo extends StatelessWidget {
       if (fields.contains(SupportedRoadInfo.tollInfo))
         _details('Toll locations',
             locations?.map((place) => TollLocationTile(place: place))),
+      if (fields.contains(SupportedRoadInfo.toll))
+        _details(
+            'Toll segments',
+            toll?.segments?.map((v) => ListTile(
+                title: Text(v.value ?? 'Unknown applicability'),
+                subtitle: Text(
+                    'Offset ${v.offset ?? "—"} · Length ${v.length ?? "—"}')))),
       if (fields.contains(SupportedRoadInfo.truckRoute))
         _details(
             'Truck route segments',

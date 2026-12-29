@@ -113,7 +113,7 @@ class _OfflineDownloadManagerState extends State<OfflineDownloadManager>
       if (!await _call(
           'isMapDownloadSupported', _offline.isMapDownloadSupported)) {
         throw StateError(
-            'Regional offline maps require TomTom. Initialize the SDK with TomTom first.');
+            'Regional offline maps require TomTom or TomTom Orbis.');
       }
       if (!mounted) return;
       final source = await _store.read('data-source') ?? <String, dynamic>{};

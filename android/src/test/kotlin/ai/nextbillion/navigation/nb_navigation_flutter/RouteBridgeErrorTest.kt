@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import ai.nextbillion.maps.Nextbillion
 import ai.nextbillion.maps.exceptions.NbmapConfigurationException
+import ai.nextbillion.navigation.ui.SpeedometerStyle
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +24,59 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28], shadows = [RouteRequestAccountShadow::class])
 class RouteBridgeErrorTest {
+    private fun launchJson(): String {
+        val params = RouteFetcherHandler.prepareRouteRequest(
+            """{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}"""
+        )
+        val route = DirectionsRoute.builder().distance(1000.0).duration(100.0)
+            .routeOptions(params).geometry("_p~iF~ps|U_ulLnnqC").build()
+        return JSONObject(Convert.routeToJson(route)).put("legs", org.json.JSONArray("""
+            [{"distance":{"value":1000},"duration":{"value":100},"steps":[
+              {"distance":{"value":1000},"duration":{"value":100},
+               "geometry":"_p~iF~ps|U_ulLnnqC",
+               "maneuver":{"maneuver_type":"depart","coordinate":{"latitude":38.5,"longitude":-120.2}}}
+            ]}]
+        """)).toString()
+    }
+
+    @Test fun malformedAlternativesDoNotBlockTheSelectedRoute() {
+        val good = launchJson()
+        val broken = JSONObject(good).put("distance", JSONObject.NULL).toString()
+        assertNull(Convert.convertLauncherConfig(mapOf("route" to broken, "routes" to listOf(good))))
+        assertNull(Convert.launchRoute(JSONObject(good).put("geometry", "_").toString()))
+        assertNull(Convert.launchRoute(JSONObject(good).put("legs", org.json.JSONArray()).toString()))
+        val config = Convert.convertLauncherConfig(mapOf(
+            "route" to good, "routes" to listOf(1, null, broken, "bad json", good),
+            "locationLayerRenderMode" to 9
+        ))!!.build()
+        assertEquals(1, config.routes().size)
+        assertEquals(ai.nextbillion.maps.location.modes.RenderMode.GPS, config.locationLayerRenderMode())
+    }
+
+    @Test fun cachedTollCoordinatesAreCheckedBeforeSdkParsing() {
+        val raw = JSONObject(launchJson()).put("road_info", JSONObject(
+            """{"toll_info":[{"latitude":"oops","longitude":0,"name":"Gate"}]}"""
+        ))
+        val toll = Convert.launchRoute(raw.toString())!!.roadInfo()!!.tollInfo()!!.single()
+        assertNull(toll.latitude())
+        assertEquals(0.0, toll.longitude()!!, 0.0)
+        assertEquals("Gate", toll.name())
+    }
+
+    @Test fun speedometerStyleIsIndependentOfVisibilityAndDefaultsToCircle() {
+        val route = launchJson()
+        fun launch(vararg options: Pair<String, Any>) = Convert.convertLauncherConfig(
+            mapOf("route" to route, *options)
+        )!!.build()
+
+        assertEquals(SpeedometerStyle.CIRCLE, launch().speedometerStyle())
+        assertEquals(SpeedometerStyle.CIRCLE, launch("speedometerStyle" to "circle").speedometerStyle())
+        assertEquals(SpeedometerStyle.CIRCLE, launch("speedometerStyle" to "future").speedometerStyle())
+        val config = launch("speedometerStyle" to "square", "showSpeedometer" to false)
+        assertEquals(SpeedometerStyle.SQUARE, config.speedometerStyle())
+        assertFalse(config.showSpeedometer())
+    }
+
     @Test fun offlinePrecisionSurvivesCachedRelaunchWithoutChangingRequestGeometry() {
         val params = RouteFetcherHandler.prepareRouteRequest(
             """{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}"""
@@ -31,6 +85,8 @@ class RouteBridgeErrorTest {
             .routeOptions(params).geometry("_izlhA~rlgdF_{geC~ywl@").geometryPrecision(6).build()
         val encoded = Convert.routeToJson(offline)
         assertEquals(6, JSONObject(encoded).getInt("geometry_precision"))
+        assertFalse(JSONObject(encoded).getJSONObject("routeOptions").has("key"))
+        assertEquals(Nextbillion.getAccessKey(), Convert.navigationRoute(encoded).routeOptions()!!.key())
         val restored = Convert.navigationRoute(encoded)
         assertEquals("polyline", restored.routeOptions()!!.geometry())
         assertEquals(6, restored.precision())
@@ -49,6 +105,41 @@ class RouteBridgeErrorTest {
         assertEquals(params.honorRestrictions(), restored.honorRestrictions())
         assertEquals(params.emissionClasses(), restored.emissionClasses())
         assertEquals(params.roadInfo(), restored.roadInfo())
+    }
+
+    @Test fun sdk33OptionsAndEventsSurviveRelaunch() {
+        val params = RouteFetcherHandler.prepareRouteRequest("""
+            {"origin":[-77.1,38.8],"destination":[-77.2,38.9],"option":"flexible",
+             "mode":"truck","fuelType":"lng","tunnelRestrictionCode":"B|D","alternatives":true,
+             "altCount":null,"roadInfo":["hazard","fixed_speed_camera","toll"]}
+        """.trimIndent())
+        assertEquals(3, params.altCount())
+        assertEquals("lng", params.fuelType())
+        assertEquals("B|D", params.tunnelRestrictionCode()!!.code)
+        val route = DirectionsRoute.builder().distance(1.0).duration(2.0).routeOptions(params).build()
+        val raw = JSONObject(Convert.routeToJson(route))
+        raw.put("road_info", JSONObject("""{"hazard":[{"offset":0,"latitude":38.8,"longitude":-77.1,"value":"curve"}],
+            "fixed_speed_camera":[],"toll":[{"offset":0,"length":2,"value":"hgv"}]}"""))
+        val restored = Convert.navigationRoute(raw.toString())
+        assertEquals(params.fuelType(), restored.routeOptions()!!.fuelType())
+        assertEquals(params.tunnelRestrictionCode(), restored.routeOptions()!!.tunnelRestrictionCode())
+        assertEquals(params.roadInfo(), restored.routeOptions()!!.roadInfo())
+        val info = JSONObject(Convert.routeToJson(restored)).getJSONObject("road_info")
+        assertEquals("hgv", info.getJSONArray("toll").getJSONObject(0).getString("value"))
+        assertEquals("curve", info.getJSONArray("hazard").getJSONObject(0).getString("value"))
+        assertEquals(0, info.getJSONArray("fixed_speed_camera").length())
+    }
+
+    @Test fun offlineFailuresKeepBusinessCodes() {
+        // The published AAR exposes this constructor to Java but not in its Kotlin metadata.
+        val failure = ai.nextbillion.navigation.core.offline.NavigationException.RouteNotPossibleUnderRestrictions::class.java
+            .getConstructor(String::class.java, String::class.java, Int::class.javaPrimitiveType)
+            .newInstance("no valid path", null, 174)
+        val details = RouteBridgeError.response(RuntimeException(failure))["errorDetails"] as Map<*, *>
+        assertEquals("ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS", details["code"])
+        assertEquals(false, details["recoverable"])
+        val emission = ai.nextbillion.navigation.core.routefetcher.OfflineEmissionClassException()
+        assertEquals("OFFLINE_EMISSION_CLASS", (RouteBridgeError.response(emission)["errorDetails"] as Map<*, *>)["code"])
     }
 
     @Test fun arrivalApproachesKeepTheirOrderAcrossTheBridgeAndCache() {

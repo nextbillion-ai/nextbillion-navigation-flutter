@@ -1,5 +1,7 @@
 part of '../nb_navigation_flutter.dart';
 
+enum OfflineDataSource { tomTom, tomTomOrbis }
+
 /// Navigation SDK regional downloads, shared by full-screen and embedded
 /// navigation. Initialize the NextBillion account before using this API.
 /// Do not also configure Maps Flutter's RegionalOffline manager for this flow.
@@ -44,13 +46,32 @@ class OfflineNavigation {
   Future<void> initialize({OfflineDataConfiguration? configuration}) =>
       _methods.invokeMethod<void>('initialize', configuration?.toMap());
 
+  /// Version required by the installed engine for regional road data.
+  Future<String> getDataEngineVersion() async =>
+      (await _methods.invokeMethod<String>('getDataEngineVersion'))!;
+
+  /// The offline provider selected by the native tile server.
+  Future<OfflineDataSource> getCurrentOfflineDataSource() async =>
+      OfflineDataSource.values.byName((await _methods
+          .invokeMethod<String>('getCurrentOfflineDataSource'))!);
+
+  /// Switch both offline data and the process-wide tile server. Stop navigation
+  /// and pause active downloads first. Reload regions and routes afterwards.
+  Future<void> switchOfflineDataSource(OfflineDataSource source,
+      {OfflineDataConfiguration? configuration}) async {
+    // Native sends an empty snapshot on provider changes before reattaching.
+    // Keep the cached snapshot for no-op switches and rejected requests.
+    await _methods.invokeMethod<void>('switchOfflineDataSource',
+        {'source': source.name, ...?configuration?.toMap()});
+  }
+
   /// Countries advertised by the native data source, including optional sizes.
   Future<OfflineCountryCatalog> listCountries({bool force = false}) async =>
       OfflineCountryCatalog.fromMap(_offlineMap(await _methods
           .invokeMethod<dynamic>('listCountries', {'force': force})));
 
   /// Whether the active tile server supports regional map downloads.
-  /// MapTiler is online only. Use [WellKnownTileServer.nbTomtom] for offline maps.
+  /// MapTiler is online only. TomTom and TomTom Orbis support offline maps.
   Future<bool> isMapDownloadSupported() async =>
       await _methods.invokeMethod<bool>('isMapDownloadSupported') ?? false;
 

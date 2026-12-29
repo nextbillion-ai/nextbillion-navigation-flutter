@@ -84,6 +84,7 @@ void main() {
                   'adminL1': 'Texas',
                   'country': 'United States',
                   'hasRouting': true,
+                  'routingUpdateAvailable': id == 11,
                   'hasMapTiles': true,
                   'mapSizeBytes': 2048
                 },
@@ -149,6 +150,7 @@ void main() {
     expect(calls.singleWhere((c) => c.method == 'configure').arguments,
         {'routeMode': 'offlineOnly', 'networkPolicy': 'anyNetwork'});
     await tap(tester, 'Texas');
+    expect(find.textContaining('Update available'), findsOneWidget);
     for (final name in ['Travis', 'Williamson']) {
       final box = find.descendant(
           of: find.widgetWithText(ListTile, name),

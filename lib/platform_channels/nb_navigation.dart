@@ -22,7 +22,7 @@ mixin NBNavigation {
   }
 
   /// Initializes the SDK with the selected tile server.
-  /// Use [WellKnownTileServer.nbTomtom] for offline maps and navigation.
+  /// Use TomTom or TomTom Orbis for offline maps and navigation.
   /// [WellKnownTileServer.nbMapTiler] supports online use only.
   static Future<void> initNextBillionWithTileServer(
       {required String accessKey, required WellKnownTileServer server}) async {
@@ -30,8 +30,8 @@ mixin NBNavigation {
   }
 
   /// Switches tile servers. Offline maps and navigation are unavailable with
-  /// [WellKnownTileServer.nbMapTiler]. Switch to [WellKnownTileServer.nbTomtom]
-  /// before using offline features.
+  /// [WellKnownTileServer.nbMapTiler]. Use [OfflineNavigation.switchOfflineDataSource]
+  /// to change providers while offline data is initialized.
   static Future<bool> switchTileServer(
       {required WellKnownTileServer server}) async {
     return await NextBillion.switchWellKnownTileServer(server) ?? false;
@@ -39,7 +39,8 @@ mixin NBNavigation {
 
   /// allow to set the [NBNavigationPlatform] for testing
   @visibleForTesting
-  static void setNBNavigationPlatform(NBNavigationPlatform nbNavigationPlatform) {
+  static void setNBNavigationPlatform(
+      NBNavigationPlatform nbNavigationPlatform) {
     assert(() {
       _nbNavigationPlatform = nbNavigationPlatform;
       return true;

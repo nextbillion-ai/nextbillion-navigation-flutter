@@ -30,7 +30,10 @@ public class Convert {
     
     class func convertRouteRequestParams(arguments: Any?) -> NBNavRouteOptions? {
         guard let arguments = arguments as? String else { return nil }
-        let options = jsonStringToDictionary(arguments)
+        return routeOptions(from: jsonStringToDictionary(arguments))
+    }
+
+    private class func routeOptions(from options: [String: Any]) -> NBNavRouteOptions? {
         let mode = options["mode"] as? String
         guard let origin = convertWayPoint(point: options["origin"]),
               let destination = convertWayPoint(point: options["destination"]) else { return nil }
@@ -118,6 +121,13 @@ public class Convert {
         if let value = options["emissionClasses"], !(value is NSNull) {
             guard let classes = value as? [String] else { return nil }
             routeOptions.emissionClasses = classes.map { NBNavigationEmissionClass(rawValue: $0) }
+        }
+        if let value = options["fuelType"] as? String {
+            routeOptions.fuelType = NBNavigationFuelType(rawValue: value)
+        }
+        if let value = options["tunnelRestrictionCode"] as? String {
+            guard let code = NBTunnelRestrictionCode(code: value) else { return nil }
+            routeOptions.tunnelRestrictionCode = code
         }
         if let value = options["honorRestrictions"], !(value is NSNull) {
             guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
@@ -226,6 +236,8 @@ public class Convert {
         options["truckAxleLoad"] = routeOptions.truckAxleLoad
         options["truckAxleCount"] = routeOptions.truckAxleCount == 0 ? nil : routeOptions.truckAxleCount
         options["emissionClasses"] = routeOptions.emissionClasses.map { $0.rawValue }
+        options["fuelType"] = routeOptions.fuelType?.rawValue
+        options["tunnelRestrictionCode"] = routeOptions.tunnelRestrictionCode.code
         options["honorRestrictions"] = routeOptions.honorRestrictions
         options["prefer"] = routeOptions.prefer.description
         options["truckType"] = routeOptions.truckTypes.description.components(separatedBy: "|")
@@ -248,7 +260,11 @@ public class Convert {
                     var routes: [Route] = []
                     if let routeJsons = launcherConfig["routes"] as? [String], !routeJsons.isEmpty {
                         for jsonString in routeJsons {
-                            guard let route = modifyRoute(routeOptions: routeOptions, routeJson: jsonString) else { return ([], nil) }
+                            let payload = jsonStringToDictionary(jsonString)
+                            let embedded = payload["routeOptions"] as? [String: Any]
+                            let ownOptions = embedded.flatMap { Convert.routeOptions(from: $0) }
+                            guard let route = modifyRoute(routeOptions: ownOptions ?? routeOptions,
+                                                          json: payload) else { return ([], nil) }
                             routes.append(route)
                         }
                     } else {
@@ -267,7 +283,10 @@ public class Convert {
     }
     
     class func modifyRoute(routeOptions requested: NBNavRouteOptions, routeJson: String) -> Route? {
-        let json = jsonStringToDictionary(routeJson)
+        modifyRoute(routeOptions: requested, json: jsonStringToDictionary(routeJson))
+    }
+
+    private class func modifyRoute(routeOptions requested: NBNavRouteOptions, json: [String: Any]) -> Route? {
         // Cached routes can retain a five-decimal request while carrying
         // six-decimal offline geometry. Never mutate the other alternatives.
         let format: RouteShapeFormat
@@ -334,11 +353,16 @@ public class Convert {
         }
     }
     
-    class func convertNavigationOptions(args: [String : Any], routes: [Route], index: Int) -> NavigationOptions {
+    static func speedViewStyle(from config: [String: Any]?) -> SpeedViewStyle {
+        (config?["speedometerStyle"] as? String) == "square" ? .square : .circle
+    }
+
+    class func convertNavigationOptions(args: [String : Any], routes: [Route], index: Int) -> NavigationOptions? {
         var simulate = SimulationMode.onPoorGPS
         var navigationModeStyle: [NbmapNavigation.Style]? = [NavStyleManager.customDayStyle, NavStyleManager.customNightStyle]
 
-        if let config = args["launcherConfig"] as? [String : Any] {
+        let config = args["launcherConfig"] as? [String: Any]
+        if let config = config {
             if let isSimulate = config["shouldSimulateRoute"] as? Bool {
                 simulate = isSimulate ? .always : .onPoorGPS
             }
@@ -348,7 +372,8 @@ public class Convert {
                 let navigationNightStyle = nightStyle(useCustom)
                 
                 if let mapStyleUrl = config["navigationMapStyleUrl"] as? String {
-                    navigationDayStyle.mapStyleURL = URL(string: mapStyleUrl)!
+                    guard let url = URL(string: mapStyleUrl), url.scheme != nil else { return nil }
+                    navigationDayStyle.mapStyleURL = url
                 }
                 
                 navigationModeStyle =
@@ -361,6 +386,7 @@ public class Convert {
         let navigationService = NBNavigation.makeNavigationService(routes: routes, routeIndex: index, simulating: simulate)
         
         let navigationOptions = NavigationOptions(styles: navigationModeStyle, navigationService: navigationService)
+        navigationOptions.speedViewStyle = speedViewStyle(from: config)
         return navigationOptions
     }
     

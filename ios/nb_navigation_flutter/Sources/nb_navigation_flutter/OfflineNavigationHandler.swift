@@ -10,6 +10,7 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
     private let methods: FlutterMethodChannel
     private let events: FlutterEventChannel
     private var sink: FlutterEventSink?
+    private var progressEpoch = 0
     private var subscription: NBNavigation.OfflineProgressSubscription?
     private var pending: [UUID: FlutterResult] = [:]
     private var tasks: [UUID: Task<Void, Never>] = [:]
@@ -91,19 +92,42 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
         case "endDownloadPage":
             if pageId == args["pageId"] as? String { closePage() }
             return nil
+        case "getCurrentOfflineDataSource":
+            try requireAccount()
+            return NBNavigation.currentOfflineDataSource.rawValue
+        case "getDataEngineVersion":
+            return NBNavigation.offlineDataEngineVersion()
+        case "switchOfflineDataSource":
+            try requireAccount()
+            guard let raw = args["source"] as? String, let source = OfflineDataSource(rawValue: raw) else {
+                throw BridgeFailure("INVALID_ARGUMENT", "Unknown offline provider")
+            }
+            let config = try Self.dataConfiguration(args)
+            let previous = NBNavigation.currentOfflineDataSource
+            defer {
+                // A failed initialization can still leave the tile server switched.
+                if previous != NBNavigation.currentOfflineDataSource || !NBNavigation.isOfflineInitialized {
+                    closePage()
+                    detachProgress()
+                    sink?([])
+                }
+                attachProgress()
+            }
+            try await NBNavigation.switchOfflineDataSource(source, config: config)
+            return nil
         case "initialize":
             try requireAccount()
             guard (NGLRegionalOffline.self as AnyClass).responds(to:
                 NSSelectorFromString("configureWithMapsBaseUrl:ambientBaseUrl:catalogSources:")) else {
                 throw BridgeFailure("UNSUPPORTED_MAPS_SDK",
-                    "Navigation 4.2.0 requires an iOS Maps SDK that supports regional offline configuration.")
+                    "Navigation 4.3.0 requires an iOS Maps SDK that supports regional offline configuration.")
             }
             try await NBNavigation.initializeOffline(config: try Self.dataConfiguration(args))
             attachProgress()
             return nil
         case "shutdown":
             closePage()
-            subscription?.cancel(); subscription = nil
+            detachProgress()
             await NBNavigation.shutdownOffline()
             return nil
         default: break
@@ -304,13 +328,19 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
     }
     func onCancel(withArguments arguments: Any?) -> FlutterError? {
         sink = nil
-        subscription?.cancel(); subscription = nil
+        detachProgress()
         return nil
+    }
+    private func detachProgress() {
+        progressEpoch &+= 1
+        subscription?.cancel()
+        subscription = nil
     }
     private func attachProgress() {
         guard !closed, sink != nil, subscription == nil, NBNavigation.isOfflineInitialized else { return }
+        let epoch = progressEpoch
         subscription = NBNavigation.observeOfflineRegionProgress { [weak self] rows in
-            guard let self, !self.closed else { return }
+            guard let self, !self.closed, epoch == self.progressEpoch else { return }
             self.sink?(rows.map(Self.progressMap))
         }
     }
@@ -324,7 +354,7 @@ final class OfflineNavigationHandler: NSObject, FlutterPlugin, FlutterStreamHand
     }
     func detachFromEngine(for registrar: FlutterPluginRegistrar) {
         MainActor.assumeIsolated { closePage() }
-        subscription?.cancel(); subscription = nil
+        detachProgress()
         sink = nil
         closed = true
         let replies = Array(pending.values)
@@ -406,7 +436,9 @@ enum NavigationBridgeError {
                (400...599).contains(value.code) { status = value.code }
             current = value.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        if status != nil { code = "HTTP_ERROR" }
+        if code == "OFFLINE_DATA_VERSION_MISMATCH" {
+            status = nil
+        } else if status != nil { code = "HTTP_ERROR" }
         details["recoverable"] = status.map { $0 >= 500 } ?? ["NETWORK_UNAVAILABLE", "TIMEOUT", "INTERRUPTED", "OFFLINE_DATA_NOT_READY"].contains(code)
         let codes = ["ENGINE_NOT_INITIALIZED": -1001, "OFFLINE_DATA_NOT_READY": -1002,
                      "OFFLINE_DATA_VERSION_MISMATCH": -1003, "INVALID_ARGUMENT": -1004,
@@ -423,6 +455,8 @@ enum NavigationBridgeError {
         let native = error as NSError
         let code: String
         switch error {
+        case NavigationError.routeNotPossibleUnderRestrictions: code = "ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS"
+        case is OfflineEmissionClassError: code = "OFFLINE_EMISSION_CLASS"
         case NavigationError.engineNotInitialized: code = "ENGINE_NOT_INITIALIZED"
         case NavigationError.dataNotReady: code = "OFFLINE_DATA_NOT_READY"
         case NavigationError.dataVersionMismatch: code = "OFFLINE_DATA_VERSION_MISMATCH"
@@ -450,7 +484,7 @@ enum NavigationBridgeError {
                         11: "INSUFFICIENT_MEMORY", 12: "OFFLINE_REGION_NOT_FOUND", 13: "OFFLINE_REGION_ALREADY_ACTIVE",
                         14: "OFFLINE_REGION_NOT_DOWNLOADING", 15: "OFFLINE_REGION_NOT_PAUSED",
                         16: "OFFLINE_REGION_DELETE_FAILED", 17: "OFFLINE_REGION_CANCEL_FAILED",
-                        18: "OFFLINE_REGION_INVALID_STATE", 23: "INTERRUPTED"][native.code] ?? "EXECUTION_FAILED"
+                        18: "OFFLINE_REGION_INVALID_STATE", 23: "INTERRUPTED", 24: "ROUTE_NOT_POSSIBLE_UNDER_RESTRICTIONS"][native.code] ?? "EXECUTION_FAILED"
             } else if native.domain == NSURLErrorDomain {
                 switch native.code {
                 case NSURLErrorTimedOut: code = "TIMEOUT"
@@ -467,7 +501,7 @@ enum NavigationBridgeError {
         if let navigation = error as? NavigationError {
             details["nativeErrorType"] = navigation.code
             switch navigation {
-            case .invalidConfig(_, let value), .dataVersionMismatch(_, let value),
+            case .routeNotPossibleUnderRestrictions(_, let value), .invalidConfig(_, let value), .dataVersionMismatch(_, let value),
                  .executionFailed(_, let value), .insufficientMemory(_, let value),
                  .regionNotFound(_, let value), .regionAlreadyActive(_, let value),
                  .regionNotDownloading(_, let value), .regionNotPaused(_, let value),

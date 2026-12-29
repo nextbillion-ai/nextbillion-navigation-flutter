@@ -72,7 +72,10 @@ public class EmbeddedNavigationView : NSObject, FlutterPlatformView, FlutterStre
                 darkModeInTunnel = tunnelDarkMode
             }
         }
-        let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes, index: routeIndex ?? 0)
+        guard let navigationOptions = Convert.convertNavigationOptions(args: args, routes: routes, index: routeIndex ?? 0) else {
+            initializationError = FlutterError(code: "INVALID_ARGUMENT", message: "Invalid navigation map style URL", details: nil)
+            return
+        }
         navigationController = NavigationViewController(for: routes, routeIndex: routeIndex, navigationOptions: navigationOptions)
         navigationController?.delegate = self
         navigationController?.routeLineTracksTraversal = enableDissolvedRoute

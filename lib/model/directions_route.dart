@@ -1,10 +1,33 @@
 part of '../nb_navigation_flutter.dart';
 
-List<RouteRestrictionViolation>? _restrictionViolations(dynamic value) =>
-    (value as List?)
-        ?.map((dynamic row) => RouteRestrictionViolation.fromJson(
-            (row as Map).cast<String, dynamic>()))
-        .toList();
+bool _isRouteDecodeError(Object error) =>
+    error is FormatException ||
+    error is ArgumentError ||
+    error is TypeError ||
+    error is AssertionError;
+
+List<RouteRestrictionViolation>? _restrictionViolations(Object? value) {
+  if (value == null) return null;
+  if (value is! List) return [RouteRestrictionViolation()];
+  // Do not turn an unreadable restriction into a claim that none apply.
+  return [
+    for (final row in value)
+      if (row is Map)
+        RouteRestrictionViolation.fromJson(row.cast<String, dynamic>())
+      else
+        RouteRestrictionViolation()
+  ];
+}
+
+List<CongestionLevel> _congestionLevels(List<dynamic> levels) => [
+      for (final level in levels)
+        if (level is int)
+          CongestionLevelExtension.fromValue(level)
+        else if (level is String)
+          CongestionLevelExtension.fromDescription(level)
+        else
+          CongestionLevel.unknown
+    ];
 
 /// A restriction returned by the service. Missing numeric values stay absent;
 /// zero remains a valid reported value. Geometry uses the route's precision.
@@ -29,17 +52,31 @@ class RouteRestrictionViolation {
       this.length,
       this.hazmatType});
 
-  factory RouteRestrictionViolation.fromJson(Map<String, dynamic> map) =>
-      RouteRestrictionViolation(
-        type: map['type'] as String?,
-        limit: map['limit'] as num?,
-        vehicleValue: map['vehicle_value'] as num?,
-        names: (map['names'] as List?)?.cast<String>(),
-        geometry: map['geometry'] as String?,
-        offset: (map['offset'] as num?)?.toInt(),
-        length: (map['length'] as num?)?.toInt(),
-        hazmatType: map['hazmat_type'] as String?,
-      ).._nativeJson = _copyRouteJson(map);
+  factory RouteRestrictionViolation.fromJson(Map<String, dynamic> map) {
+    final names = map['names'];
+    // An invalid field must not discard the entire route or suggest that the
+    // restriction is complete. Keep a placeholder across cache round trips.
+    if ((map['type'] != null && map['type'] is! String) ||
+        (names != null && (names is! List || names.any((v) => v is! String))) ||
+        (map['limit'] != null && map['limit'] is! num) ||
+        (map['vehicle_value'] != null && map['vehicle_value'] is! num) ||
+        (map['geometry'] != null && map['geometry'] is! String) ||
+        (map['hazmat_type'] != null && map['hazmat_type'] is! String) ||
+        (map['offset'] != null && _wireInteger(map['offset']) == null) ||
+        (map['length'] != null && _wireInteger(map['length']) == null)) {
+      return RouteRestrictionViolation();
+    }
+    return RouteRestrictionViolation(
+      type: map['type'] as String?,
+      limit: map['limit'] as num?,
+      vehicleValue: map['vehicle_value'] as num?,
+      names: names is List ? List<String>.from(names) : null,
+      geometry: map['geometry'] as String?,
+      offset: _wireInteger(map['offset']),
+      length: _wireInteger(map['length']),
+      hazmatType: map['hazmat_type'] as String?,
+    ).._nativeJson = _copyRouteJson(map);
+  }
 
   Map<String, dynamic> toJson() => _mergeRouteJson(_nativeJson, {
         'type': type,
@@ -86,12 +123,14 @@ class DirectionsRoute {
   Map<String, dynamic>? roadInfo;
 
   /// A typed snapshot of the toll fields in [roadInfo], or null if absent.
-  ///
-  /// Read again after editing [roadInfo]. The native JSON and cached routes
-  /// continue to store these fields only under `road_info`.
   RouteToll? get toll => RouteToll._fromRoadInfo(roadInfo);
 
   List<RouteRestrictionViolation>? restrictionViolations;
+
+  /// Some records lacked a restriction type. Do not treat these as clearance.
+  bool get hasIncompleteRestrictions =>
+      restrictionViolations?.any((v) => v.type?.trim().isNotEmpty != true) ??
+      false;
 
   DirectionsRoute({
     this.distance,
@@ -121,6 +160,14 @@ class DirectionsRoute {
 
   factory DirectionsRoute.fromJsonWithOption(
       Map<String, dynamic> map, RouteRequestParams option) {
+    // Older preview builds could cache two unpublished road event types.
+    // Copy before filtering so the caller's original payload stays intact.
+    final rawInfo = map['road_info'] as Map?;
+    final info = rawInfo == null
+        ? null
+        : (Map<String, dynamic>.from(rawInfo)
+          ..remove('hazard')
+          ..remove('fixed_speed_camera'));
     return DirectionsRoute(
       distance: map['distance'] as num?,
       duration: map['duration'] as num?,
@@ -140,12 +187,9 @@ class DirectionsRoute {
       countryCode: map['countryCode'] as String?,
       weightName: map['weight_name'] as String?,
       voiceLanguage: map['voiceLocale'] as String?,
-      congestion: (map['congestion'] as List<dynamic>?)
-              ?.map((level) => CongestionLevelExtension.fromValue(level as int))
-              .toList() ??
-          [],
-      roadInfo:
-          (map['road_info'] as Map<dynamic, dynamic>?)?.cast<String, dynamic>(),
+      congestion: _congestionLevels(
+          map['congestion'] is List ? map['congestion'] as List : const []),
+      roadInfo: info,
       restrictionViolations:
           _restrictionViolations(map['restriction_violations']),
     ).._nativeJson = _copyRouteMetadata(map, [
@@ -228,6 +272,13 @@ class Leg {
   TimeDuration? duration;
   List<RouteStep>? steps;
   String? summary;
+
+  /// Segment annotations belong to this leg, not the simplified route overview.
+  List<CongestionLevel>? get congestion {
+    final annotation = _nativeJson?['annotation'];
+    final levels = annotation is Map ? annotation['congestion'] : null;
+    return levels is List ? _congestionLevels(levels) : null;
+  }
 
   Leg({this.distance, this.duration, this.steps, this.summary});
 

@@ -1,5 +1,4 @@
 import 'dart:math';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -35,8 +34,9 @@ class CustomViewOnNavigationViewState
   // Control show the arrival dialog when the user arrives at a waypoint or destination
   bool showArrivalDialog = true;
 
-  // Control show the speed view on the navigation view, It's only available when the navigation is started
+  // Native speedometer settings are applied when the view is created.
   bool showSpeedView = true;
+  SpeedometerStyle speedometerStyle = SpeedometerStyle.circle;
 
   // Control show the speed limit view on the navigation view
   bool showSpeedLimitView = true;
@@ -45,14 +45,21 @@ class CustomViewOnNavigationViewState
   Map<String, String> speedLimits = {};
 
   var primaryIndex = 0;
+  int _request = 0;
 
   void _onMapCreated(NextbillionMapController controller) {
     this.controller = controller;
   }
 
   _onStyleLoadedCallback() {
-    if (controller != null) {
-      NavNextBillionMap.create(controller!).then((value) {
+    final map = controller;
+    if (mounted && map != null) {
+      NavNextBillionMap.create(map).then((value) {
+        if (!mounted || controller != map) {
+          value.dispose();
+          return;
+        }
+        navNextBillionMap?.dispose();
         navNextBillionMap = value;
         loadAssetImage();
         Fluttertoast.showToast(
@@ -64,7 +71,10 @@ class CustomViewOnNavigationViewState
         }
 
         navNextBillionMap?.addRouteSelectedListener((selectedRouteIndex) {
-          if (routes.isNotEmpty) {
+          if (mounted &&
+              !startNavigation &&
+              selectedRouteIndex >= 0 &&
+              selectedRouteIndex < routes.length) {
             primaryIndex = selectedRouteIndex;
             DirectionsRoute selectedRoute = routes[selectedRouteIndex];
             // You need to recalculate the speed limit for the new selected route
@@ -90,6 +100,7 @@ class CustomViewOnNavigationViewState
   }
 
   _onCameraTrackingChanged() {
+    if (!mounted) return;
     setState(() {
       locationTrackImage = 'assets/location_off.png';
     });
@@ -104,14 +115,27 @@ class CustomViewOnNavigationViewState
           const SizedBox(
             height: 32,
           ),
-          _buildSwitchRow(
-              label: "Show speed view:",
-              value: showSpeedView,
-              onChanged: (value) {
-                setState(() {
-                  showSpeedView = value;
-                });
-              }),
+          if (!startNavigation)
+            _buildSwitchRow(
+                label: "Show speed view:",
+                value: showSpeedView,
+                onChanged: (value) => setState(() => showSpeedView = value)),
+          if (!startNavigation && showSpeedView)
+            ListTile(
+              title: const Text('Speedometer style'),
+              trailing: DropdownButton<SpeedometerStyle>(
+                value: speedometerStyle,
+                items: const [
+                  DropdownMenuItem(
+                      value: SpeedometerStyle.circle, child: Text('Circle')),
+                  DropdownMenuItem(
+                      value: SpeedometerStyle.square, child: Text('Square')),
+                ],
+                onChanged: (style) {
+                  if (style != null) setState(() => speedometerStyle = style);
+                },
+              ),
+            ),
           _buildSwitchRow(
               label: "Show speed limit view:",
               value: showSpeedLimitView,
@@ -168,24 +192,33 @@ class CustomViewOnNavigationViewState
         onNavigationViewReady: _onNavigationViewReady,
         navigationOptions: _buildNavigationViewConfig(),
         onProgressChange: (progress) {
+          if (!mounted || !startNavigation) return;
           setState(() {
             this.progress = progress;
           });
         },
         onNavigationCancelling: () {
-          setState(() {
-            startNavigation = false;
-            waypoints.clear();
-            clearRouteResult();
-          });
+          clearRouteResult();
+        },
+        onNavigationError: (_) {
+          if (!mounted) return;
+          clearRouteResult();
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Unable to start navigation')));
         },
         onArriveAtWaypoint: (waypoint) {
+          if (!mounted || !startNavigation) return;
           setState(() {
             this.waypoint = waypoint;
           });
           if (showArrivalDialog) {
             _showArrivedDialog(waypoint, progress?.isFinalLeg ?? false);
           }
+        },
+        onRerouteFailureCallback: (_) {
+          if (!mounted || !startNavigation) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Unable to update the route')));
         },
         onRerouteFromLocation: (location) {},
         onRerouteAlongCallback: (route) {
@@ -230,6 +263,7 @@ class CustomViewOnNavigationViewState
     config.themeMode = NavigationThemeMode.system;
     config.useCustomNavigationStyle = false;
     config.showSpeedometer = showSpeedView;
+    config.speedometerStyle = speedometerStyle;
     return config;
   }
 
@@ -299,7 +333,6 @@ class CustomViewOnNavigationViewState
                           enableFeedback: routes.isNotEmpty),
                       onPressed: () {
                         clearRouteResult();
-                        waypoints.clear();
                       },
                       child: const Text("Clear Routes")),
                   const Padding(padding: EdgeInsets.only(left: 8)),
@@ -312,6 +345,7 @@ class CustomViewOnNavigationViewState
                           ? null
                           : () {
                               setState(() {
+                                _request++;
                                 startNavigation = true;
                               });
                             },
@@ -331,9 +365,11 @@ class CustomViewOnNavigationViewState
   }
 
   void _fetchRoute(LatLng destination) async {
-    if (currentLocation == null) {
+    if (!mounted || startNavigation || currentLocation == null) {
       return;
     }
+    final request = ++_request;
+    bool active() => mounted && request == _request && !startNavigation;
     LatLng origin = currentLocation!.position;
     waypoints.add(destination);
     RouteRequestParams requestParams = RouteRequestParams(
@@ -353,41 +389,43 @@ class CustomViewOnNavigationViewState
       requestParams.waypoints = waypoints.sublist(0, waypoints.length - 1);
     }
 
-    DirectionsRouteResponse routeResponse =
-        await NBNavigation.fetchRoute(requestParams);
-    if (routeResponse.directionsRoutes.isNotEmpty) {
-      clearRouteResult();
-      setState(() {
-        routes = routeResponse.directionsRoutes;
-      });
-      drawRoutes(routes);
-      fitCameraToBounds(routes);
-      _calculateSpeedLimit(routes.first);
-    } else if (routeResponse.message != null) {
-      if (kDebugMode) {
-        print(
-            "====error====${routeResponse.message}===${routeResponse.errorCode}");
+    try {
+      final response = await NBNavigation.fetchRoute(requestParams);
+      if (!active()) return;
+      if (response.directionsRoutes.isNotEmpty) {
+        setState(() {
+          routes = response.directionsRoutes;
+          primaryIndex = 0;
+        });
+        _calculateSpeedLimit(routes.first);
+        await controller?.clearSymbols();
+        if (!active()) return;
+        await navNextBillionMap?.drawRoute(routes);
+        if (active()) fitCameraToBounds(routes);
+        return;
       }
+    } on PlatformException {
+      if (!active()) return;
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to display route')));
     }
   }
 
   /// Calculate speed limit for each step in the route
   /// This is just a dummy implementation
   /// You need to implement your own logic to get the speed limit
-  Future<void> _calculateSpeedLimit(DirectionsRoute route) async {
+  void _calculateSpeedLimit(DirectionsRoute route) {
     speedLimits.clear();
     for (int i = 0; i < route.legs.length; i++) {
       var leg = route.legs[i];
-      for (int j = 0; j < leg.steps!.length; j++) {
+      for (int j = 0; j < (leg.steps?.length ?? 0); j++) {
         String key = "$i$j";
         // todo replace with your own logic to get the speed limit
         speedLimits[key] = "60 km/h";
       }
     }
-  }
-
-  Future<void> drawRoutes(List<DirectionsRoute> routes) async {
-    navNextBillionMap?.drawRoute(routes);
   }
 
   void fitCameraToBounds(List<DirectionsRoute> routes) {
@@ -404,12 +442,18 @@ class CustomViewOnNavigationViewState
     }
   }
 
-  void clearRouteResult() async {
-    primaryIndex = 0;
+  void clearRouteResult() {
+    if (!mounted) return;
+    _request++;
     navNextBillionMap?.clearRoute();
     controller?.clearSymbols();
     setState(() {
-      routes.clear();
+      primaryIndex = 0;
+      routes = [];
+      startNavigation = false;
+      progress = null;
+      speedLimits.clear();
+      waypoints.clear();
     });
   }
 
@@ -431,7 +475,8 @@ class CustomViewOnNavigationViewState
 
   @override
   void dispose() {
-    navNextBillionMap?.removeRouteSelectedListener();
+    navNextBillionMap?.dispose();
+    controller = null;
     super.dispose();
   }
 }

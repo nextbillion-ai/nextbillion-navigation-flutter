@@ -36,10 +36,6 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
     private var pageOwner: PageOwner? = null
     private var pageId: String? = null
     private val failureChecks = mutableSetOf<FailureCheck>()
-    private val progressListener = OfflineProgressListener { rows ->
-        main.post { if (!closed) sink?.success(rows.map(::progressMap)) }
-    }
-
     init {
         methods.setMethodCallHandler(this)
         events.setStreamHandler(this)
@@ -90,6 +86,45 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
                     }))
                 "isMapDownloadSupported" -> reply.success(
                     Nextbillion.hasInstance() && RegionalOffline.isSupported())
+                "getCurrentOfflineDataSource" -> {
+                    requireAccount()
+                    reply.success(if (NBNavigation.getCurrentOfflineDataSource() ==
+                        NBNavigation.OfflineDataSource.TOMTOM_ORBIS) "tomTomOrbis" else "tomTom")
+                }
+                "getDataEngineVersion" -> reply.success(NBNavigation.dataEngineVersion())
+                "switchOfflineDataSource" -> {
+                    requireAccount()
+                    val source = when (call.argument<String>("source")) {
+                        "tomTom" -> NBNavigation.OfflineDataSource.TOMTOM
+                        "tomTomOrbis" -> NBNavigation.OfflineDataSource.TOMTOM_ORBIS
+                        else -> throw IllegalArgumentException("Unknown offline provider")
+                    }
+                    val previous = NBNavigation.getCurrentOfflineDataSource()
+                    val config = dataConfiguration(call)
+                    NBNavigation.switchOfflineDataSource(source, config, object : NBNavigationTaskCallback<Void> {
+                        override fun onSuccess(value: Void?) = finish(null)
+                        override fun onError(error: Throwable) = finish(error)
+                        private fun finish(error: Throwable?) {
+                            main.post {
+                                if (closed) return@post
+                                if (previous != NBNavigation.getCurrentOfflineDataSource()) {
+                                    engineEpoch++
+                                    closePage()
+                                    pageId = null
+                                    detachProgress()
+                                    sink?.success(emptyList<Any>())
+                                    initialized = false
+                                }
+                                if (error != null) reply.error(error)
+                                else {
+                                    initialized = true
+                                    attachProgress()
+                                    reply.success(null)
+                                }
+                            }
+                        }
+                    })
+                }
                 "initialize" -> {
                     requireAccount()
                     val config = dataConfiguration(call)
@@ -471,7 +506,10 @@ internal class OfflineNavigationHandler(messenger: BinaryMessenger, context: Con
     override fun onCancel(arguments: Any?) { sink = null; detachProgress() }
     private fun attachProgress() {
         if (!closed && initialized && sink != null && subscription == null) {
-            subscription = NBNavigation.observeOfflineProgress(progressListener)
+            val epoch = engineEpoch
+            subscription = NBNavigation.observeOfflineProgress(OfflineProgressListener { rows ->
+                main.post { if (!closed && epoch == engineEpoch) sink?.success(rows.map(::progressMap)) }
+            })
         }
     }
     private fun detachProgress() { subscription?.cancel(); subscription = null }

@@ -276,6 +276,49 @@ enum SupportedTruckType {
       };
 }
 
+enum SupportedFuelType {
+  diesel,
+  petrol,
+  lpg,
+  cng,
+  lng;
+
+  static SupportedFuelType? fromValue(String? value) {
+    final name = value?.trim().toLowerCase();
+    for (final fuel in values) {
+      if (fuel.name == name) return fuel;
+    }
+    return null;
+  }
+}
+
+/// ADR codes for Flexible truck routing. Omit to derive from hazardous cargo.
+enum TunnelRestrictionCode {
+  b('B'),
+  bd('B|D'),
+  be('B|E'),
+  b1000c('B1000C'),
+  c('C'),
+  cd('C|D'),
+  ce('C|E'),
+  c5000d('C5000D'),
+  d('D'),
+  de('D|E'),
+  e('E'),
+  unrestricted('-');
+
+  const TunnelRestrictionCode(this.code);
+  final String code;
+
+  static TunnelRestrictionCode? fromValue(String? value) {
+    final code = value?.trim().toUpperCase().replaceAll('/', '|');
+    for (final entry in values) {
+      if (entry.code == code) return entry;
+    }
+    return null;
+  }
+}
+
 enum SupportedRoadInfo {
   /// Include speed limit information in the route response.
   maxSpeed,
@@ -290,7 +333,10 @@ enum SupportedRoadInfo {
   tollCost,
 
   /// Request toll names and locations.
-  tollInfo;
+  tollInfo,
+
+  /// Request segments of the route on toll roads.
+  toll;
 
   static SupportedRoadInfo? fromValue(String? s) => switch (s) {
         "max_speed" => maxSpeed,
@@ -298,6 +344,7 @@ enum SupportedRoadInfo {
         "toll_distance" => tollDistance,
         "toll_cost" => tollCost,
         "toll_info" => tollInfo,
+        "toll" => toll,
         _ => null,
       };
 
@@ -307,5 +354,6 @@ enum SupportedRoadInfo {
         SupportedRoadInfo.tollDistance => "toll_distance",
         SupportedRoadInfo.tollCost => "toll_cost",
         SupportedRoadInfo.tollInfo => "toll_info",
+        SupportedRoadInfo.toll => "toll",
       };
 }

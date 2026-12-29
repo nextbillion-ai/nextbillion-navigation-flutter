@@ -26,6 +26,19 @@ void main() {
         SupportedUnits.imperial);
   });
 
+  test('truck editor validates fuel and ADR wire codes', () {
+    final input = offlineRoutePreset('Truck fields');
+    final params = parseOfflineRouteRequest(jsonEncode(input));
+    expect(params.fuelType, SupportedFuelType.diesel);
+    expect(params.tunnelRestrictionCode, TunnelRestrictionCode.bd);
+    for (final name in ['fuelType', 'tunnelRestrictionCode']) {
+      expect(
+          () =>
+              parseOfflineRouteRequest(jsonEncode({...input, name: 'invalid'})),
+          throwsFormatException);
+    }
+  });
+
   test('editor preserves skipped approaches and rejects unknown sides', () {
     final input = offlineRoutePreset('N4');
     input['approaches'] = [null, 'curb'];

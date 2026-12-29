@@ -25,52 +25,35 @@ class NavigationLauncherHandler(methodChannel: MethodChannel?) : MethodChannelHa
         result: MethodChannel.Result?,
     ) {
         super.handleMethodCallResult(activity, call, result)
-        if (activity == null || call == null || result == null) {
+        if (result == null || call == null) return
+        if (activity == null) {
+            result.error("NO_ACTIVITY", "Navigation requires an activity", null)
             return
         }
-        when (call.method) {
-            MethodID.NAVIGATION_LAUNCH_NAVIGATION -> {
-                startNavigation(call)
-                result.success(true)
-            }
-            MethodID.NAVIGATION_PREVIEW_NAVIGATION -> {
-                val arguments = call.arguments as? Map<*, *>
-
-                val intent = Intent(activity, NextBillionPreviewActivity::class.java)
-                val mapStyle = arguments?.get("mapStyle") as? String
-                mapStyle?.let {
-                    intent.putExtra("preview_map_style_key", mapStyle)
+        val args = call.arguments as? Map<*, *>
+        try {
+            when (call.method) {
+                MethodID.NAVIGATION_LAUNCH_NAVIGATION -> {
+                    val options = args?.get("launcherConfig") as? Map<*, *>
+                    val config = options?.let { Convert.convertLauncherConfig(it) }?.build()
+                        ?: return result.error("INVALID_ARGUMENT", "Invalid navigation route", null)
+                    NavigationLauncher.startNavigation(activity, config)
+                    NavigationResultEventDispatcher.getInstance().setNavigationResultListeners(mResultListener)
                 }
-                val routeJson = arguments?.get("route") as? String
-                routeJson?.let {
-                    val directionsRoute = Convert.navigationRoute(routeJson)
-                    intent.putExtra(
-                        "directions_route_key",
-                        directionsRoute
-                    )
+                MethodID.NAVIGATION_PREVIEW_NAVIGATION -> {
+                    val route = Convert.launchRoute(args?.get("route"))
+                        ?: return result.error("INVALID_ARGUMENT", "Invalid preview route", null)
+                    val intent = Intent(activity, NextBillionPreviewActivity::class.java)
+                    (args?.get("mapStyle") as? String)?.let { intent.putExtra("preview_map_style_key", it) }
+                    intent.putExtra("directions_route_key", route)
                     activity.startActivity(intent)
                 }
-                result.success(true)
+                else -> return result.notImplemented()
             }
+        } catch (_: Exception) {
+            return result.error("NAVIGATION_START_FAILED", "Unable to start navigation", null)
         }
-    }
-
-    private fun startNavigation(call: MethodCall) {
-        val arguments = call.arguments as? Map<*, *>
-        val config = arguments?.get("launcherConfig") as? Map<*, *>
-        config?.let {
-            val configBuilder = Convert.convertLauncherConfig(it)
-            val enableCustomStyle = it["useCustomNavigationStyle"] as? Boolean ?: true
-            if (enableCustomStyle) {
-                configBuilder?.lightThemeResId(R.style.CustomNavigationViewLight)
-                configBuilder?.darkThemeResId(R.style.CustomNavigationViewDark)
-            }
-            val navLauncherConfig = configBuilder?.build()
-            if (navLauncherConfig != null && activity != null) {
-                NavigationLauncher.startNavigation(activity!!, navLauncherConfig)
-            }
-        }
-        NavigationResultEventDispatcher.getInstance().setNavigationResultListeners(mResultListener)
+        result.success(true)
     }
 
     private var mResultListener =
