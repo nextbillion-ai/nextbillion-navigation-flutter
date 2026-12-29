@@ -85,7 +85,7 @@ void main() {
       'remainingWaypoints': 1,
     };
 
-    nbNavMethodChannel.handleMethodCall(
+    await nbNavMethodChannel.handleMethodCall(
         MethodCall(NBNavigationLauncherMethodID.nbOnNavigationExit, arguments));
 
     expect(expectedRemainingWaypoints, 1);
@@ -96,7 +96,7 @@ void main() {
       () async {
     const call = MethodCall('unknownMethod');
 
-    expect(() async => await nbNavMethodChannel.handleMethodCall(call),
+    await expectLater(nbNavMethodChannel.handleMethodCall(call),
         throwsA(isA<MissingPluginException>()));
   });
 
@@ -105,6 +105,9 @@ void main() {
     final List<DirectionsRoute> routes = [route];
     final launcherConfig =
         NavigationLauncherConfig(route: route, routes: routes);
+    expect(launcherConfig.toJson()['speedometerStyle'], 'circle');
+    launcherConfig.speedometerStyle = SpeedometerStyle.square;
+    expect(launcherConfig.toJson()['speedometerStyle'], 'square');
     // final routeOptions = RouteRequestParams.fromJson({});
     final arguments = {
       'launcherConfig': launcherConfig.toJson(),

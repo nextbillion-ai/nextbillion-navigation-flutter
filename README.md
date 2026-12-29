@@ -393,6 +393,8 @@ NavigationLauncherConfig({
     this.useCustomNavigationStyle = false,
     this.locationLayerRenderMode = LocationLayerRenderMode.GPS,
     this.showArriveDialog = true,
+    this.showSpeedometer = true,
+    this.speedometerStyle = SpeedometerStyle.circle,
   });
 ```
 #### Parameters
@@ -410,9 +412,25 @@ NavigationLauncherConfig({
 * locationLayerRenderMode: The rendering mode for the location layer, default value is LocationLayerRenderMode.GPS
 * showArriveDialog: Whether to show the arrive dialog when arriving at the destination, default value is true, only available for NavigationLauncherConfig
 
+#### Speedometer
+
+Use `showSpeedometer` to show or hide the native speed indicator. The default
+is visible. Choose `SpeedometerStyle.circle` (default) for a circular indicator
+or `SpeedometerStyle.square` for a card with the speed limit above the current
+speed. Both `NBNavigation.startNavigation` and `NBNavigationView` apply the style
+when navigation starts. Start a new session to change it.
+
+In the Full Navigation example, go to **Settings → Navigation view style →
+Speedometer style**. Turning off **Speedometer** keeps the saved style.
+
 #### Example Usage
-```
-NavigationLauncherConfig config = NavigationLauncherConfig(route: routes.first, routes: routes, shouldSimulateRoute: true);
+```dart
+final config = NavigationLauncherConfig(
+  route: routes.first,
+  routes: routes,
+  shouldSimulateRoute: true,
+  speedometerStyle: SpeedometerStyle.square,
+);
 
 NBNavigation.startNavigation(config);
 ```

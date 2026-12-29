@@ -671,6 +671,15 @@ class _NavigationSettingsPageState extends State<NavigationSettingsPage> {
           _toggle('custom', 'Use native custom style'),
           _toggle('dissolve', 'Dissolve traveled route'),
           _toggle('speedometer', 'Speedometer'),
+          if (s.enabled('speedometer'))
+            _choice(
+                'Speedometer style',
+                s.speedometerStyle,
+                const {
+                  SpeedometerStyle.circle: 'Circle',
+                  SpeedometerStyle.square: 'Square',
+                },
+                (v) => s.speedometerStyle = v),
           _toggle('arrival', 'Arrival dialog (full screen)'),
           _toggle('tunnel', 'Dark mode in tunnels',
               help: 'On iOS use system dark mode.'),

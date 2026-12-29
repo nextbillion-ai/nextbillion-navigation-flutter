@@ -5,6 +5,7 @@ import ai.nextbillion.kits.directions.models.DirectionsRoute
 import ai.nextbillion.maps.Nextbillion
 import ai.nextbillion.maps.location.modes.RenderMode
 import ai.nextbillion.navigation.ui.NavLauncherConfig
+import ai.nextbillion.navigation.ui.SpeedometerStyle
 import android.text.TextUtils
 import org.json.JSONObject
 
@@ -81,6 +82,10 @@ object Convert {
 
             val showSpeedometer = arguments["showSpeedometer"] as? Boolean
             configBuilder.showSpeedometer(showSpeedometer ?: true)
+            configBuilder.speedometerStyle(
+                if (arguments["speedometerStyle"] == "square") SpeedometerStyle.SQUARE
+                else SpeedometerStyle.CIRCLE
+            )
 
             val darkModeInTunnel = arguments["darkModeInTunnel"] as? Boolean
             configBuilder.darkModeInTunnel(darkModeInTunnel ?: true)

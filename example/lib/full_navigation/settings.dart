@@ -89,6 +89,8 @@ class NavigationSettings {
             NavigationThemeMode.system),
         marker = _choice(LocationLayerRenderMode.values, json['marker'],
             LocationLayerRenderMode.gps),
+        speedometerStyle = _choice(SpeedometerStyle.values,
+            json['speedometerStyle'], SpeedometerStyle.circle),
         geometry = _choice(SupportedGeometry.values, json['geometry'],
             SupportedGeometry.polyline6),
         overview =
@@ -118,6 +120,7 @@ class NavigationSettings {
   NBMapStyleType style;
   NavigationThemeMode theme;
   LocationLayerRenderMode marker;
+  SpeedometerStyle speedometerStyle;
   SupportedGeometry geometry;
   ValidOverview overview;
   final Set<SupportedEmissionClass> emissions;
@@ -139,6 +142,7 @@ class NavigationSettings {
         'style': style.name,
         'theme': theme.name,
         'marker': marker.name,
+        'speedometerStyle': speedometerStyle.name,
         'geometry': geometry.name,
         'overview': overview.name,
         'emissions': emissions.map((v) => v.name).toList(),
@@ -316,6 +320,7 @@ class NavigationSettings {
           enableDissolvedRouteLine: enabled('dissolve'),
           useCustomNavigationStyle: enabled('custom'),
           showSpeedometer: enabled('speedometer'),
+          speedometerStyle: speedometerStyle,
           showArriveDialog: enabled('arrival'),
           darkModeInTunnel: enabled('tunnel'),
           navigationMapStyleUrl: mapUrl);

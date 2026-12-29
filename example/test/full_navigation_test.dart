@@ -853,6 +853,28 @@ void main() {
     await finish(tester);
   });
 
+  test('speedometer preference defaults to circle and survives hiding', () {
+    final routes = [DirectionsRoute(legs: [])];
+    for (final saved in [
+      {},
+      {'speedometerStyle': 'future'}
+    ]) {
+      final config = NavigationSettings(saved).launch(routes, 0);
+      expect(config.toJson()['speedometerStyle'], 'circle');
+      expect(config.showSpeedometer, isTrue);
+    }
+    final settings = NavigationSettings()
+      ..speedometerStyle = SpeedometerStyle.square;
+    settings.flags['speedometer'] = false;
+    final restored = NavigationSettings(settings.toJson());
+    final config = restored.launch(routes, 0);
+    expect(config.showSpeedometer, isFalse);
+    expect(config.toJson()['speedometerStyle'], 'square');
+    restored.flags['speedometer'] = true;
+    expect(
+        restored.launch(routes, 0).speedometerStyle, SpeedometerStyle.square);
+  });
+
   testWidgets('Start opens native full-screen GPS guidance for an online route',
       (tester) async {
     await mount(tester);
@@ -865,7 +887,14 @@ void main() {
     await tap(tester, find.byTooltip('Settings'));
     await tap(tester, find.text('Navigation view style'));
     await tap(tester, find.text('Simulate navigation'));
+    await tap(tester, find.text('Circle'));
+    await tap(tester, find.text('Square').last);
+    await tap(tester, find.text('Speedometer'));
+    expect(find.text('Speedometer style'), findsNothing);
+    await tap(tester, find.text('Speedometer'));
+    expect(find.text('Square'), findsOneWidget);
     await tap(tester, find.text('Apply'));
+    expect(store.saved!['speedometerStyle'], 'square');
     for (final stop in stops.take(2)) {
       tester.widget<NBMap>(find.byType(NBMap)).onMapLongClick!(
           const Point<double>(0, 0), stop.point);
@@ -884,6 +913,9 @@ void main() {
     expect(actions.last.method, 'navigation/startNavigation');
     expect(
         actions.last.arguments['launcherConfig']['shouldSimulateRoute'], false);
+    expect(
+        actions.last.arguments['launcherConfig']['speedometerStyle'], 'square');
+    expect(actions.last.arguments['launcherConfig']['showSpeedometer'], true);
     expect(find.byType(NBNavigationView), findsNothing);
     await finish(tester);
   });

@@ -113,6 +113,7 @@ class NBNavigationView(
             viewConfigBuilder.darkModeInTunnel(it.darkModeInTunnel())
             viewConfigBuilder.shouldSimulateRoute(it.shouldSimulateRoute())
             viewConfigBuilder.showSpeedometer(it.showSpeedometer())
+            viewConfigBuilder.speedometerStyle(it.speedometerStyle())
             viewConfigBuilder.dissolvedRouteEnabled(it.dissolvedRouteEnabled())
             viewConfigBuilder.waynameChipEnabled(it.waynameChipEnabled())
             viewConfigBuilder.shouldShowArriveDialog(it.shouldShowArriveDialog())

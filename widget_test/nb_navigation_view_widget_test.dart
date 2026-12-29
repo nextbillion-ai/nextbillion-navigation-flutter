@@ -44,6 +44,7 @@ void main() {
     final mockNavigationLauncherConfig = NavigationLauncherConfig(
       route: route,
       routes: [route],
+      speedometerStyle: SpeedometerStyle.square,
     );
     // Build our app and trigger a frame.
     NavigationViewController? navigationViewController;
@@ -58,8 +59,9 @@ void main() {
       ),
     );
 
-    expect(platform.parameters['launcherConfig'],
-        mockNavigationLauncherConfig.toJson());
+    final config = platform.parameters['launcherConfig'] as Map;
+    expect(config, mockNavigationLauncherConfig.toJson());
+    expect(config['speedometerStyle'], 'square');
     await (platform.created as Future<void> Function(int))(9);
     expect(navigationViewController, isNull);
     await platform.handleMethodCall(const MethodCall('onNavigationReady'));

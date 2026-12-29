@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
   Check the 1.12 road data version and update incompatible regions before disconnecting.
 - Add fuel type, ADR tunnel codes and toll segments.
   Preserve the new fields through route caching and native reroutes.
+- Choose a circular or square speedometer with `NavigationLauncherConfig.speedometerStyle`
+  in full-screen and embedded navigation. The default remains circular.
 - Support offline turn avoidances and truck restrictions in Full Navigation.
   Report offline emission and restriction errors separately. Android now handles
   arrival-only approaches consistently online and offline.

@@ -353,11 +353,16 @@ public class Convert {
         }
     }
     
+    static func speedViewStyle(from config: [String: Any]?) -> SpeedViewStyle {
+        (config?["speedometerStyle"] as? String) == "square" ? .square : .circle
+    }
+
     class func convertNavigationOptions(args: [String : Any], routes: [Route], index: Int) -> NavigationOptions {
         var simulate = SimulationMode.onPoorGPS
         var navigationModeStyle: [NbmapNavigation.Style]? = [NavStyleManager.customDayStyle, NavStyleManager.customNightStyle]
 
-        if let config = args["launcherConfig"] as? [String : Any] {
+        let config = args["launcherConfig"] as? [String: Any]
+        if let config = config {
             if let isSimulate = config["shouldSimulateRoute"] as? Bool {
                 simulate = isSimulate ? .always : .onPoorGPS
             }
@@ -380,6 +385,7 @@ public class Convert {
         let navigationService = NBNavigation.makeNavigationService(routes: routes, routeIndex: index, simulating: simulate)
         
         let navigationOptions = NavigationOptions(styles: navigationModeStyle, navigationService: navigationService)
+        navigationOptions.speedViewStyle = speedViewStyle(from: config)
         return navigationOptions
     }
     

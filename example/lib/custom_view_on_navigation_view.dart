@@ -35,8 +35,9 @@ class CustomViewOnNavigationViewState
   // Control show the arrival dialog when the user arrives at a waypoint or destination
   bool showArrivalDialog = true;
 
-  // Control show the speed view on the navigation view, It's only available when the navigation is started
+  // Native speedometer settings are applied when the view is created.
   bool showSpeedView = true;
+  SpeedometerStyle speedometerStyle = SpeedometerStyle.circle;
 
   // Control show the speed limit view on the navigation view
   bool showSpeedLimitView = true;
@@ -104,14 +105,27 @@ class CustomViewOnNavigationViewState
           const SizedBox(
             height: 32,
           ),
-          _buildSwitchRow(
-              label: "Show speed view:",
-              value: showSpeedView,
-              onChanged: (value) {
-                setState(() {
-                  showSpeedView = value;
-                });
-              }),
+          if (!startNavigation)
+            _buildSwitchRow(
+                label: "Show speed view:",
+                value: showSpeedView,
+                onChanged: (value) => setState(() => showSpeedView = value)),
+          if (!startNavigation && showSpeedView)
+            ListTile(
+              title: const Text('Speedometer style'),
+              trailing: DropdownButton<SpeedometerStyle>(
+                value: speedometerStyle,
+                items: const [
+                  DropdownMenuItem(
+                      value: SpeedometerStyle.circle, child: Text('Circle')),
+                  DropdownMenuItem(
+                      value: SpeedometerStyle.square, child: Text('Square')),
+                ],
+                onChanged: (style) {
+                  if (style != null) setState(() => speedometerStyle = style);
+                },
+              ),
+            ),
           _buildSwitchRow(
               label: "Show speed limit view:",
               value: showSpeedLimitView,
@@ -230,6 +244,7 @@ class CustomViewOnNavigationViewState
     config.themeMode = NavigationThemeMode.system;
     config.useCustomNavigationStyle = false;
     config.showSpeedometer = showSpeedView;
+    config.speedometerStyle = speedometerStyle;
     return config;
   }
 

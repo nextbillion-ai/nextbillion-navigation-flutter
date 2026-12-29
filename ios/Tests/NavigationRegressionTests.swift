@@ -2,6 +2,7 @@ import Flutter
 import Foundation
 import CoreLocation
 import NbmapCoreNavigation
+import NbmapNavigation
 import UIKit
 @testable import nb_navigation_flutter
 
@@ -11,6 +12,12 @@ import UIKit
 struct NavigationRegressionTests {
     @MainActor
     static func main() throws {
+        precondition(Convert.speedViewStyle(from: nil) == .circle)
+        precondition(Convert.speedViewStyle(from: [:]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "circle"]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "future"]) == .circle)
+        precondition(Convert.speedViewStyle(from: ["speedometerStyle": "square", "showSpeedometer": false]) == .square)
+        print("PASS: speedometer style is independent of visibility and defaults to circle")
         let options = Convert.convertRouteRequestParams(arguments: """
         {"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}
         """)!

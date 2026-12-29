@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import ai.nextbillion.maps.Nextbillion
 import ai.nextbillion.maps.exceptions.NbmapConfigurationException
+import ai.nextbillion.navigation.ui.SpeedometerStyle
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +24,21 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28], shadows = [RouteRequestAccountShadow::class])
 class RouteBridgeErrorTest {
+    @Test fun speedometerStyleIsIndependentOfVisibilityAndDefaultsToCircle() {
+        val route = DirectionsRoute.builder().distance(1000.0).duration(100.0)
+            .geometry("_p~iF~ps|U_ulLnnqC").build()
+        fun launch(vararg options: Pair<String, Any>) = Convert.convertLauncherConfig(
+            mapOf("route" to route.toJson(), *options)
+        )!!.build()
+
+        assertEquals(SpeedometerStyle.CIRCLE, launch().speedometerStyle())
+        assertEquals(SpeedometerStyle.CIRCLE, launch("speedometerStyle" to "circle").speedometerStyle())
+        assertEquals(SpeedometerStyle.CIRCLE, launch("speedometerStyle" to "future").speedometerStyle())
+        val config = launch("speedometerStyle" to "square", "showSpeedometer" to false)
+        assertEquals(SpeedometerStyle.SQUARE, config.speedometerStyle())
+        assertFalse(config.showSpeedometer())
+    }
+
     @Test fun offlinePrecisionSurvivesCachedRelaunchWithoutChangingRequestGeometry() {
         val params = RouteFetcherHandler.prepareRouteRequest(
             """{"origin":[-120.2,38.5],"destination":[-120.95,40.7],"geometry":"polyline"}"""
